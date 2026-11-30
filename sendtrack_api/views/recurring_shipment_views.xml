@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sendtrack_recurring_shipment_list" model="ir.ui.view">
+        <field name="name">sendtrack.recurring.shipment.list</field>
+        <field name="model">sendtrack.recurring.shipment</field>
+        <field name="arch" type="xml">
+            <list string="Recurring Shipments">
+                <field name="name"/>
+                <field name="company_partner_id"/>
+                <field name="sender_id"/>
+                <field name="receiver_id"/>
+                <field name="recurrence_type"/>
+                <field name="next_run_date"/>
+                <field name="occurrences_created"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sendtrack_recurring_shipment_form" model="ir.ui.view">
+        <field name="name">sendtrack.recurring.shipment.form</field>
+        <field name="model">sendtrack.recurring.shipment</field>
+        <field name="arch" type="xml">
+            <form string="Recurring Shipment">
+                <header>
+                    <button name="action_trigger_now"
+                            string="Generar envío ahora"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state in ('cancelled', 'completed')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="active,paused,completed,cancelled"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Empresa y Partes">
+                            <field name="company_partner_id"/>
+                            <field name="partner_id"/>
+                            <field name="sender_id"/>
+                            <field name="receiver_id"/>
+                            <field name="delivery_address"/>
+                        </group>
+                        <group string="Programación">
+                            <field name="recurrence_type"/>
+                            <field name="interval_count" invisible="recurrence_type != 'interval'"/>
+                            <field name="interval_unit" invisible="recurrence_type != 'interval'"/>
+                            <field name="weekdays" invisible="recurrence_type != 'weekly_days'"/>
+                            <field name="start_date"/>
+                            <field name="end_date"/>
+                            <field name="max_occurrences"/>
+                            <field name="next_run_date"/>
+                            <field name="last_run_date"/>
+                            <field name="occurrences_created"/>
+                        </group>
+                    </group>
+                    <group string="Servicio y Tarifa">
+                        <field name="product_id"/>
+                        <field name="quantity"/>
+                        <field name="price_unit"/>
+                        <field name="weight"/>
+                        <field name="confirm_sale"/>
+                    </group>
+                    <notebook>
+                        <page string="Envíos Generados">
+                            <field name="shipment_ids" readonly="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="tracking_code"/>
+                                    <field name="status"/>
+                                    <field name="create_date"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Notas">
+                            <field name="notes"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sendtrack_recurring_shipment" model="ir.actions.act_window">
+        <field name="name">Recurring Shipments</field>
+        <field name="res_model">sendtrack.recurring.shipment</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

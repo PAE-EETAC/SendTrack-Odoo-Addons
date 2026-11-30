@@ -1,12 +1,14 @@
 {
     'name': 'SendTrack REST API',
-    'version': '19.0.1.0.0',
+    'version': '19.0.2.0.0',
     'category': 'Services',
-    'summary': 'REST API for authentication, contacts, shipments and tickets',
+    'summary': 'REST API for B2C/B2B authentication, contacts, shipments, recurring deliveries and tickets',
     'depends': ['base', 'contacts', 'sale_management', 'account'],
     'data': [
         'security/ir.model.access.csv',
+        'data/ir_cron_data.xml',
         'views/shipment_views.xml',
+        'views/recurring_shipment_views.xml',
         'views/ticket_views.xml',
         'views/menu_views.xml',
     ],

@@ -22,7 +22,7 @@ class ShipmentApiController(http.Controller):
         price_unit = payload.get('price_unit')
         quantity = payload.get('quantity', 1)
 
-        if not product_id or not price_unit:
+        if not product_id or price_unit is None:
             return request.make_json_response({'error': 'Fields product_id and price_unit are required'}, status=400)
 
         try:
@@ -48,8 +48,10 @@ class ShipmentApiController(http.Controller):
         if not customer.exists():
             return request.make_json_response({'error': 'Customer partner from token not found'}, status=404)
 
+        company_partner = customer.commercial_partner_id if customer.commercial_partner_id.is_company else customer
+
         if not delivery_address:
-            delivery_address = customer.street
+            delivery_address = company_partner.street or customer.street
             if not delivery_address:
                 return request.make_json_response({'error': 'Field delivery_address is required or must be set in your user profile'}, status=400)
 
@@ -57,19 +59,44 @@ class ShipmentApiController(http.Controller):
         if not product.exists():
             return request.make_json_response({'error': 'Product not found'}, status=404)
 
-        if sender_id:
-            sender = partner_model.browse(int(sender_id))
-            if not sender.exists():
-                return request.make_json_response({'error': 'Sender partner not found'}, status=404)
-        else:
-            company = request.env['res.company'].sudo().search([], order='id asc', limit=1)
-            sender = company.partner_id if company and company.partner_id else partner_model.search([], limit=1)
+        # Soporte B2B: si se envía receiver_name o receiver_id, la empresa es remitente
+        receiver_name = (payload.get('receiver_name') or '').strip()
+        receiver_id = payload.get('receiver_id')
+        if receiver_name or receiver_id:
+            sender = company_partner
             sender_id = sender.id
+            if receiver_id:
+                receiver = partner_model.browse(int(receiver_id))
+                if not receiver.exists():
+                    return request.make_json_response({'error': 'Receiver partner not found'}, status=404)
+            else:
+                receiver_email = (payload.get('receiver_email') or '').strip()
+                receiver_phone = (payload.get('receiver_phone') or '').strip()
+                domain = [('email', '=ilike', receiver_email)] if receiver_email else [('name', '=ilike', receiver_name)]
+                receiver = partner_model.search(domain, limit=1)
+                if not receiver:
+                    receiver = partner_model.create({
+                        'name': receiver_name,
+                        'email': receiver_email or False,
+                        'phone': receiver_phone or False,
+                        'street': delivery_address,
+                        'is_company': False,
+                    })
+        else:
+            receiver = customer
+            if sender_id:
+                sender = partner_model.browse(int(sender_id))
+                if not sender.exists():
+                    return request.make_json_response({'error': 'Sender partner not found'}, status=404)
+            else:
+                company = request.env['res.company'].sudo().search([], order='id asc', limit=1)
+                sender = company.partner_id if company and company.partner_id else partner_model.search([], limit=1)
+                sender_id = sender.id
 
         try:
             shipment = request.env['sendtrack.shipment'].sudo().create({
                 'sender_id': int(sender_id),
-                'receiver_id': int(customer.id),
+                'receiver_id': int(receiver.id),
                 'delivery_address': delivery_address,
                 'weight': weight,
                 'notes': notes,
@@ -77,7 +104,7 @@ class ShipmentApiController(http.Controller):
             })
 
             order = request.env['sale.order'].sudo().create({
-                'partner_id': customer.id,
+                'partner_id': company_partner.id,
                 'order_line': [(0, 0, {
                     'product_id': product.id,
                     'product_uom_qty': quantity,
@@ -109,7 +136,16 @@ class ShipmentApiController(http.Controller):
         partner_id = int(token_data.get('partner_id'))
         status = kwargs.get('status')
         try:
-            domain = ['|', ('receiver_id', '=', partner_id), ('sender_id', '=', partner_id)]
+            partner = request.env['res.partner'].sudo().browse(partner_id)
+            commercial = partner.commercial_partner_id or partner
+            if commercial.is_company:
+                partner_ids = request.env['res.partner'].sudo().search([
+                    '|', ('id', '=', commercial.id), ('parent_id', '=', commercial.id)
+                ]).ids
+            else:
+                partner_ids = [partner_id]
+
+            domain = ['|', ('receiver_id', 'in', partner_ids), ('sender_id', 'in', partner_ids)]
             if status:
                 domain.append(('status', '=', status))
             shipments = request.env['sendtrack.shipment'].sudo().search(domain, order='create_date desc')
@@ -117,7 +153,7 @@ class ShipmentApiController(http.Controller):
             return request.make_json_response(result, status=200)
         except Exception as e:
             return request.make_json_response({'error': str(e)}, status=500)
-
+        
     @http.route('/api/shipments/person/<int:partner_id>', type='http', auth='public', methods=['GET'], csrf=False)
     @jwt_required
     def get_shipments_by_person(self, partner_id, **kwargs):

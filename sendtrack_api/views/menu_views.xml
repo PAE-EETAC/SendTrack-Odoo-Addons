@@ -8,6 +8,12 @@
               action="action_sendtrack_shipment"
               sequence="10"/>
 
+    <menuitem id="menu_sendtrack_recurring_shipments"
+              name="Recurring Shipments"
+              parent="menu_sendtrack_root"
+              action="action_sendtrack_recurring_shipment"
+              sequence="15"/>
+
     <menuitem id="menu_sendtrack_tickets"
               name="Tickets"
               parent="menu_sendtrack_root"

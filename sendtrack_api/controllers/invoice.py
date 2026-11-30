@@ -26,11 +26,20 @@ class InvoiceApiController(http.Controller):
     def get_my_invoices(self, **kwargs):
         token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
         token_data = validate_token(token)
-        partner_id = token_data.get('partner_id')
+        partner_id = int(token_data.get('partner_id'))
 
         try:
+            partner = request.env['res.partner'].sudo().browse(partner_id)
+            commercial = partner.commercial_partner_id or partner
+            if commercial.is_company:
+                partner_ids = request.env['res.partner'].sudo().search([
+                    '|', ('id', '=', commercial.id), ('parent_id', '=', commercial.id)
+                ]).ids
+            else:
+                partner_ids = [partner_id]
+
             invoices = request.env['account.move'].sudo().search([
-                ('partner_id', '=', int(partner_id)),
+                ('partner_id', 'in', partner_ids),
                 ('move_type', 'in', ['out_invoice', 'out_refund'])
             ], order='invoice_date desc, id desc')
             result = [self._invoice_to_dict(inv) for inv in invoices]
