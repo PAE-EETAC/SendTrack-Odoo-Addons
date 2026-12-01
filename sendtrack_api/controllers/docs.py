@@ -523,6 +523,123 @@ class DocsApiController(http.Controller):
                             "404": {"description": "Contacto no encontrado"}
                         }
                     }
+                },
+                "/api/shipments/recurring": {
+                    "post": {
+                        "tags": ["Envíos Recurrentes (B2B)"],
+                        "summary": "Crear envio recurrente programado",
+                        "security": [{"BearerAuth": []}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["product_id", "price_unit"],
+                                        "properties": {
+                                            "product_id": {"type": "integer", "example": 1},
+                                            "price_unit": {"type": "number", "example": 25.50},
+                                            "quantity": {"type": "number", "example": 1.0},
+                                            "weight": {"type": "number", "example": 2.5},
+                                            "delivery_address": {"type": "string", "example": "Avenida Diagonal 200, Barcelona"},
+                                            "notes": {"type": "string", "example": "Entrega semanal"},
+                                            "confirm_sale": {"type": "boolean", "example": True},
+                                            "recurrence_type": {"type": "string", "enum": ["interval", "weekly_days"], "example": "interval"},
+                                            "interval_count": {"type": "integer", "example": 1},
+                                            "interval_unit": {"type": "string", "enum": ["days", "weeks", "months"], "example": "weeks"},
+                                            "weekdays": {"type": "array", "items": {"type": "string"}, "example": ["mon", "wed"]},
+                                            "start_date": {"type": "string", "example": "2026-12-01"},
+                                            "end_date": {"type": "string", "example": "2027-06-01"},
+                                            "max_occurrences": {"type": "integer", "example": 0}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {"description": "Envio recurrente creado"},
+                            "400": {"description": "Datos invalidos"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/me": {
+                    "get": {
+                        "tags": ["Envíos Recurrentes (B2B)"],
+                        "summary": "Listar mis envios recurrentes",
+                        "security": [{"BearerAuth": []}],
+                        "responses": {
+                            "200": {"description": "Listado de envios recurrentes del usuario"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}": {
+                    "get": {
+                        "tags": ["Envíos Recurrentes (B2B)"],
+                        "summary": "Obtener detalle de envio recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}
+                        ],
+                        "responses": {
+                            "200": {"description": "Detalle del envio recurrente"},
+                            "404": {"description": "No encontrado"}
+                        }
+                    },
+                    "put": {
+                        "tags": ["Envíos Recurrentes (B2B)"],
+                        "summary": "Actualizar envio recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}
+                        ],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "active": {"type": "boolean", "example": True},
+                                            "quantity": {"type": "number", "example": 2.0},
+                                            "price_unit": {"type": "number", "example": 20.0},
+                                            "delivery_address": {"type": "string"},
+                                            "notes": {"type": "string"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Envio recurrente actualizado"},
+                            "404": {"description": "No encontrado"}
+                        }
+                    },
+                    "delete": {
+                        "tags": ["Envíos Recurrentes (B2B)"],
+                        "summary": "Eliminar o desactivar envio recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}
+                        ],
+                        "responses": {
+                            "200": {"description": "Envio recurrente eliminado"},
+                            "404": {"description": "No encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}/trigger": {
+                    "post": {
+                        "tags": ["Envíos Recurrentes (B2B)"],
+                        "summary": "Ejecutar manualmente un envio recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}
+                        ],
+                        "responses": {
+                            "201": {"description": "Envio generado manualmente"},
+                            "404": {"description": "No encontrado"}
+                        }
+                    }
                 }
             },
             "components": {
