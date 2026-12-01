@@ -17,12 +17,116 @@ class DocsApiController(http.Controller):
             ],
             "tags": [
                 {"name": "Autenticación", "description": "Registro, inicio de sesión y gestión de perfil de usuario"},
+                {"name": "Autenticación B2B", "description": "Registro, inicio de sesión y perfil de empresas y empleados vinculados"},
                 {"name": "Envíos", "description": "Gestión de paquetes, seguimiento y actualización de envíos"},
+                {"name": "Envíos recurrentes B2B", "description": "Creación y gestión de planes de envíos recurrentes para empresas"},
                 {"name": "Presupuestos y Ventas", "description": "Consulta y confirmación de presupuestos comerciales asociados a envíos"},
                 {"name": "Facturas", "description": "Generación, validación y consulta de facturas de clientes"},
                 {"name": "Tickets de Soporte", "description": "Gestión de incidencias y soporte técnico"}
             ],
             "paths": {
+                "/api/auth/business/register": {
+                    "post": {
+                        "tags": ["Autenticación B2B"],
+                        "summary": "Registrar empresa y empleado B2B",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["name", "email", "password", "company_name"],
+                                        "properties": {
+                                            "name": {"type": "string", "example": "Ana García"},
+                                            "email": {"type": "string", "format": "email", "example": "ana@empresa.com"},
+                                            "password": {"type": "string", "format": "password", "example": "mypassword123"},
+                                            "phone": {"type": "string", "example": "600112233"},
+                                            "street": {"type": "string", "example": "Calle Mayor 10"},
+                                            "job_position": {"type": "string", "example": "Responsable de logística"},
+                                            "company_name": {"type": "string", "example": "Empresa Demo S.L."},
+                                            "company_vat": {"type": "string", "example": "B12345678"},
+                                            "company_street": {"type": "string", "example": "Avenida Diagonal 200"},
+                                            "company_phone": {"type": "string", "example": "931234567"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {"description": "Empresa y empleado creados; devuelve un JWT"},
+                            "400": {"description": "Faltan campos obligatorios"},
+                            "409": {"description": "Ya existe un usuario con ese email"}
+                        }
+                    }
+                },
+                "/api/auth/business/login": {
+                    "post": {
+                        "tags": ["Autenticación B2B"],
+                        "summary": "Iniciar sesión como usuario B2B",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["email", "password"],
+                                        "properties": {
+                                            "email": {"type": "string", "format": "email", "example": "ana@empresa.com"},
+                                            "password": {"type": "string", "format": "password", "example": "mypassword123"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Login B2B correcto; devuelve un JWT"},
+                            "401": {"description": "Credenciales inválidas"},
+                            "403": {"description": "La cuenta no pertenece a una empresa"}
+                        }
+                    }
+                },
+                "/api/auth/business/me": {
+                    "get": {
+                        "tags": ["Autenticación B2B"],
+                        "summary": "Obtener el perfil B2B autenticado",
+                        "security": [{"BearerAuth": []}],
+                        "responses": {
+                            "200": {"description": "Perfil del empleado y de su empresa"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "404": {"description": "Usuario no encontrado"}
+                        }
+                    },
+                    "put": {
+                        "tags": ["Autenticación B2B"],
+                        "summary": "Actualizar el perfil B2B autenticado",
+                        "security": [{"BearerAuth": []}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {"type": "string", "example": "Ana García"},
+                                            "phone": {"type": "string", "example": "600998877"},
+                                            "street": {"type": "string", "example": "Calle Nueva 5"},
+                                            "job_position": {"type": "string", "example": "Directora de operaciones"},
+                                            "company_name": {"type": "string", "example": "Empresa Demo S.L."},
+                                            "company_vat": {"type": "string", "example": "B12345678"},
+                                            "company_street": {"type": "string", "example": "Avenida Diagonal 200"},
+                                            "company_phone": {"type": "string", "example": "931234567"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Perfil actualizado"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "404": {"description": "Usuario no encontrado"}
+                        }
+                    }
+                },
                 "/api/auth/register": {
                     "post": {
                         "tags": ["Autenticación"],
@@ -521,6 +625,134 @@ class DocsApiController(http.Controller):
                         "responses": {
                             "200": {"description": "Listado de tickets"},
                             "404": {"description": "Contacto no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring": {
+                    "post": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Crear un plan de envío recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["product_id", "price_unit"],
+                                        "properties": {
+                                            "product_id": {"type": "integer", "example": 1},
+                                            "price_unit": {"type": "number", "format": "float", "example": 25.5},
+                                            "quantity": {"type": "number", "format": "float", "default": 1.0, "example": 2.0},
+                                            "weight": {"type": "number", "format": "float", "default": 1.0, "example": 2.5},
+                                            "delivery_address": {"type": "string", "example": "Avenida Diagonal 200, Barcelona"},
+                                            "notes": {"type": "string", "example": "Entrega semanal"},
+                                            "confirm_sale": {"type": "boolean", "default": True, "example": True},
+                                            "sender_id": {"type": "integer", "example": 1},
+                                            "receiver_id": {"type": "integer", "example": 9},
+                                            "receiver_name": {"type": "string", "example": "Cliente receptor"},
+                                            "receiver_email": {"type": "string", "format": "email", "example": "cliente@test.com"},
+                                            "receiver_phone": {"type": "string", "example": "600123456"},
+                                            "recurrence_type": {"type": "string", "enum": ["interval", "weekly_days"], "default": "interval"},
+                                            "interval_count": {"type": "integer", "minimum": 1, "default": 1, "example": 1},
+                                            "interval_unit": {"type": "string", "enum": ["days", "weeks", "months"], "default": "weeks"},
+                                            "weekdays": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}, "example": ["mon", "wed"]},
+                                            "start_date": {"type": "string", "format": "date", "example": "2026-12-01"},
+                                            "end_date": {"type": "string", "format": "date", "example": "2027-06-01"},
+                                            "max_occurrences": {"type": "integer", "minimum": 0, "default": 0, "example": 10}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {"description": "Plan recurrente creado"},
+                            "400": {"description": "Datos inválidos"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "404": {"description": "Cliente o producto no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/me": {
+                    "get": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Listar los planes recurrentes de la empresa",
+                        "security": [{"BearerAuth": []}],
+                        "responses": {
+                            "200": {"description": "Listado de planes recurrentes"},
+                            "401": {"description": "Token ausente o inválido"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}": {
+                    "get": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Obtener un plan recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"description": "Detalle del plan y sus envíos generados"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "El plan no pertenece a la empresa del usuario"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    },
+                    "put": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Actualizar un plan recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "state": {"type": "string", "enum": ["active", "paused", "cancelled"]},
+                                            "delivery_address": {"type": "string", "example": "Calle Nueva 5"},
+                                            "notes": {"type": "string"},
+                                            "weight": {"type": "number", "format": "float"},
+                                            "interval_count": {"type": "integer", "minimum": 1},
+                                            "interval_unit": {"type": "string", "enum": ["days", "weeks", "months"]},
+                                            "weekdays": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Plan actualizado"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "El plan no pertenece a la empresa del usuario"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    },
+                    "delete": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Cancelar un plan recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"description": "Plan cancelado"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "El plan no pertenece a la empresa del usuario"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}/trigger": {
+                    "post": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Generar manualmente un envío del plan",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "201": {"description": "Envío generado manualmente"},
+                            "400": {"description": "El plan está cancelado o completado"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "El plan no pertenece a la empresa del usuario"},
+                            "404": {"description": "Plan no encontrado"}
                         }
                     }
                 }
