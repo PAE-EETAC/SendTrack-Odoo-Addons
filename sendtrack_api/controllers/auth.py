@@ -220,12 +220,17 @@ class AuthApiController(http.Controller):
             b2b_tag = self._get_or_create_b2b_tag()
             partner_model = request.env['res.partner'].sudo()
 
-            # Buscar empresa existente por CIF/VAT si se proporcionó, o crear nueva empresa padre
+            # Buscar empresa existente por CIF/VAT o por email corporativo (si recibió un plan previo)
             company_partner = False
             if company_vat:
                 company_partner = partner_model.search([
                     ('is_company', '=', True),
                     ('vat', '=ilike', company_vat)
+                ], limit=1)
+            if not company_partner and email:
+                company_partner = partner_model.search([
+                    ('is_company', '=', True),
+                    ('email', '=ilike', email)
                 ], limit=1)
 
             if not company_partner:
@@ -241,7 +246,22 @@ class AuthApiController(http.Controller):
                     'category_id': [(4, b2b_tag.id)],
                 })
             else:
-                company_partner.write({'category_id': [(4, b2b_tag.id)]})
+                update_vals = {
+                    'category_id': [(4, b2b_tag.id)],
+                }
+                if company_name and not company_partner.name:
+                    update_vals['name'] = company_name
+                if company_vat and not company_partner.vat:
+                    update_vals['vat'] = company_vat
+                if company_street and not company_partner.street:
+                    update_vals['street'] = company_street
+                if company_phone and not company_partner.phone:
+                    update_vals['phone'] = company_phone
+                if email and not company_partner.email:
+                    update_vals['email'] = email
+                if not company_partner.company_id:
+                    update_vals['company_id'] = odoo_company_id
+                company_partner.write(update_vals)
 
             # Crear usuario en Odoo y vincular su contacto como empleado de la empresa
             user = request.env['res.users'].sudo().with_company(odoo_company_id).create({
