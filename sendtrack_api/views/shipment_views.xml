@@ -40,6 +40,7 @@
                         </group>
                         <group string="Details">
                             <field name="weight"/>
+                            <field name="time_slot"/>
                             <field name="delivery_address"/>
                         </group>
                     </group>

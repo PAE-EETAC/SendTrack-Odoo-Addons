@@ -25,6 +25,10 @@ class SendTrackShipment(models.Model):
     receiver_id = fields.Many2one('res.partner', string='Receiver', required=True, ondelete='restrict')
     delivery_address = fields.Text(string='Delivery Address', required=True)
     weight = fields.Float(string='Weight (kg)', default=1.0)
+    time_slot = fields.Selection([
+        ('morning', 'Mañana'),
+        ('afternoon', 'Tarde'),
+    ], string='Franja horaria')
     status = fields.Selection([
         ('draft', 'Draft'),
         ('in_transit', 'In Transit'),
@@ -51,6 +55,7 @@ class SendTrackShipment(models.Model):
             'receiver_phone': self.receiver_id.phone or '',
             'delivery_address': self.delivery_address,
             'weight': self.weight,
+            'time_slot': self.time_slot or '',
             'status': self.status,
             'notes': self.notes or '',
             'sale_order_id': self.sale_order_id.id if self.sale_order_id else None,

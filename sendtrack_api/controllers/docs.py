@@ -1,6 +1,7 @@
 from odoo import http
 from odoo.http import request
 
+
 class DocsApiController(http.Controller):
 
     @http.route('/api/openapi.json', type='http', auth='public', methods=['GET'], csrf=False)
@@ -9,7 +10,7 @@ class DocsApiController(http.Controller):
             "openapi": "3.0.0",
             "info": {
                 "title": "SendTrack Odoo REST API",
-                "version": "1.0.0",
+                "version": "1.1.0",
                 "description": "API REST para gestion de autenticacion, contactos, envios, ventas, facturacion y tickets en Odoo"
             },
             "servers": [
@@ -19,7 +20,7 @@ class DocsApiController(http.Controller):
                 {"name": "Autenticación", "description": "Registro, inicio de sesión y gestión de perfil de usuario"},
                 {"name": "Autenticación B2B", "description": "Registro, inicio de sesión y perfil de empresas y empleados vinculados"},
                 {"name": "Envíos", "description": "Gestión de paquetes, seguimiento y actualización de envíos"},
-                {"name": "Envíos recurrentes B2B", "description": "Creación y gestión de planes de envíos recurrentes para empresas"},
+                {"name": "Envíos recurrentes B2B", "description": "Creación, confirmación y gestión de planes de envíos recurrentes entre empresas"},
                 {"name": "Presupuestos y Ventas", "description": "Consulta y confirmación de presupuestos comerciales asociados a envíos"},
                 {"name": "Facturas", "description": "Generación, validación y consulta de facturas de clientes"},
                 {"name": "Tickets de Soporte", "description": "Gestión de incidencias y soporte técnico"}
@@ -235,6 +236,7 @@ class DocsApiController(http.Controller):
                                             "delivery_address": {"type": "string", "example": "Avenida Diagonal 200, Barcelona"},
                                             "sender_id": {"type": "integer", "example": 68},
                                             "weight": {"type": "number", "example": 2.5},
+                                            "time_slot": {"type": "string", "enum": ["morning", "afternoon"], "example": "morning"},
                                             "notes": {"type": "string", "example": "Timbre 2B"},
                                             "confirm_sale": {"type": "boolean", "example": True, "description": "Confirmar la venta inmediatamente (true) o dejar en presupuesto borrador (false)"}
                                         }
@@ -270,7 +272,8 @@ class DocsApiController(http.Controller):
                                         "properties": {
                                             "delivery_address": {"type": "string", "example": "Carrer Nou 45, Barcelona"},
                                             "notes": {"type": "string", "example": "Dejar con el conserje"},
-                                            "weight": {"type": "number", "example": 3.0}
+                                            "weight": {"type": "number", "example": 3.0},
+                                            "time_slot": {"type": "string", "enum": ["morning", "afternoon"]}
                                         }
                                     }
                                 }
@@ -631,7 +634,8 @@ class DocsApiController(http.Controller):
                 "/api/shipments/recurring": {
                     "post": {
                         "tags": ["Envíos recurrentes B2B"],
-                        "summary": "Crear un plan de envío recurrente",
+                        "summary": "Crear una solicitud de plan de envío recurrente",
+                        "description": "Crea el plan en estado pending_approval sin activar ni generar envíos en Odoo hasta que la empresa receptora lo confirme.",
                         "security": [{"BearerAuth": []}],
                         "requestBody": {
                             "required": True,
@@ -650,13 +654,14 @@ class DocsApiController(http.Controller):
                                             "confirm_sale": {"type": "boolean", "default": True, "example": True},
                                             "sender_id": {"type": "integer", "example": 1},
                                             "receiver_id": {"type": "integer", "example": 9},
-                                            "receiver_name": {"type": "string", "example": "Cliente receptor"},
-                                            "receiver_email": {"type": "string", "format": "email", "example": "cliente@test.com"},
+                                            "receiver_name": {"type": "string", "example": "Empresa Receptora S.L."},
+                                            "receiver_email": {"type": "string", "format": "email", "example": "logistica@receptora.com"},
                                             "receiver_phone": {"type": "string", "example": "600123456"},
                                             "recurrence_type": {"type": "string", "enum": ["interval", "weekly_days"], "default": "interval"},
                                             "interval_count": {"type": "integer", "minimum": 1, "default": 1, "example": 1},
                                             "interval_unit": {"type": "string", "enum": ["days", "weeks", "months"], "default": "weeks"},
                                             "weekdays": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}, "example": ["mon", "wed"]},
+                                            "time_slot": {"type": "string", "enum": ["morning", "afternoon"], "default": "morning", "example": "morning", "description": "Franja horaria de recogida/entrega (morning = Mañana, afternoon = Tarde)"},
                                             "start_date": {"type": "string", "format": "date", "example": "2026-12-01"},
                                             "end_date": {"type": "string", "format": "date", "example": "2027-06-01"},
                                             "max_occurrences": {"type": "integer", "minimum": 0, "default": 0, "example": 10}
@@ -666,7 +671,7 @@ class DocsApiController(http.Controller):
                             }
                         },
                         "responses": {
-                            "201": {"description": "Plan recurrente creado"},
+                            "201": {"description": "Solicitud de plan recurrente creada en estado pending_approval"},
                             "400": {"description": "Datos inválidos"},
                             "401": {"description": "Token ausente o inválido"},
                             "404": {"description": "Cliente o producto no encontrado"}
@@ -676,7 +681,8 @@ class DocsApiController(http.Controller):
                 "/api/shipments/recurring/me": {
                     "get": {
                         "tags": ["Envíos recurrentes B2B"],
-                        "summary": "Listar los planes recurrentes de la empresa",
+                        "summary": "Listar los planes recurrentes enviados y recibidos por la empresa",
+                        "description": "Devuelve todos los planes vinculados a la empresa (tanto como remitente role=sender como receptora role=receiver), incluyendo franja horaria (time_slot) y estado (pending_approval, active, paused, completed, cancelled, rejected).",
                         "security": [{"BearerAuth": []}],
                         "responses": {
                             "200": {"description": "Listado de planes recurrentes"},
@@ -691,7 +697,7 @@ class DocsApiController(http.Controller):
                         "security": [{"BearerAuth": []}],
                         "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                         "responses": {
-                            "200": {"description": "Detalle del plan y sus envíos generados"},
+                            "200": {"description": "Detalle del plan (con time_slot, state y role) y sus envíos generados"},
                             "401": {"description": "Token ausente o inválido"},
                             "403": {"description": "El plan no pertenece a la empresa del usuario"},
                             "404": {"description": "Plan no encontrado"}
@@ -713,6 +719,7 @@ class DocsApiController(http.Controller):
                                             "delivery_address": {"type": "string", "example": "Calle Nueva 5"},
                                             "notes": {"type": "string"},
                                             "weight": {"type": "number", "format": "float"},
+                                            "time_slot": {"type": "string", "enum": ["morning", "afternoon"]},
                                             "interval_count": {"type": "integer", "minimum": 1},
                                             "interval_unit": {"type": "string", "enum": ["days", "weeks", "months"]},
                                             "weekdays": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}}
@@ -723,6 +730,7 @@ class DocsApiController(http.Controller):
                         },
                         "responses": {
                             "200": {"description": "Plan actualizado"},
+                            "400": {"description": "Datos inválidos o el plan aún requiere confirmación de la empresa receptora"},
                             "401": {"description": "Token ausente o inválido"},
                             "403": {"description": "El plan no pertenece a la empresa del usuario"},
                             "404": {"description": "Plan no encontrado"}
@@ -741,6 +749,38 @@ class DocsApiController(http.Controller):
                         }
                     }
                 },
+                "/api/shipments/recurring/{recurring_id}/accept": {
+                    "post": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Confirmar y activar un plan recurrente recibido",
+                        "description": "Endpoint exclusivo para la empresa receptora del plan. Cambia el estado de pending_approval a active, lo hace visible en Odoo y genera el primer envío si start_date es hoy o anterior.",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"description": "Plan recurrente confirmado y activado correctamente"},
+                            "400": {"description": "El plan no está en estado pending_approval"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "Solo la empresa receptora puede confirmar este plan"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}/reject": {
+                    "post": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Rechazar un plan recurrente recibido",
+                        "description": "Endpoint exclusivo para la empresa receptora del plan. Cambia el estado de pending_approval a rejected sin activarlo en Odoo.",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"description": "Plan recurrente rechazado"},
+                            "400": {"description": "El plan no está en estado pending_approval"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "Solo la empresa receptora puede rechazar este plan"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    }
+                },
                 "/api/shipments/recurring/{recurring_id}/trigger": {
                     "post": {
                         "tags": ["Envíos recurrentes B2B"],
@@ -749,7 +789,7 @@ class DocsApiController(http.Controller):
                         "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                         "responses": {
                             "201": {"description": "Envío generado manualmente"},
-                            "400": {"description": "El plan está cancelado o completado"},
+                            "400": {"description": "El plan está pendiente de confirmación, rechazado, cancelado o completado"},
                             "401": {"description": "Token ausente o inválido"},
                             "403": {"description": "El plan no pertenece a la empresa del usuario"},
                             "404": {"description": "Plan no encontrado"}

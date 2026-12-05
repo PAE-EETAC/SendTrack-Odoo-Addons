@@ -10,6 +10,7 @@
                 <field name="sender_id"/>
                 <field name="receiver_id"/>
                 <field name="recurrence_type"/>
+                <field name="time_slot"/>
                 <field name="next_run_date"/>
                 <field name="occurrences_created"/>
                 <field name="state"/>
@@ -27,7 +28,7 @@
                             string="Generar envío ahora"
                             type="object"
                             class="btn-primary"
-                            invisible="state in ('cancelled', 'completed')"/>
+                            invisible="state in ('pending_approval', 'rejected', 'cancelled', 'completed')"/>
                     <field name="state" widget="statusbar" statusbar_visible="active,paused,completed,cancelled"/>
                 </header>
                 <sheet>
@@ -49,6 +50,7 @@
                             <field name="interval_count" invisible="recurrence_type != 'interval'"/>
                             <field name="interval_unit" invisible="recurrence_type != 'interval'"/>
                             <field name="weekdays" invisible="recurrence_type != 'weekly_days'"/>
+                            <field name="time_slot"/>
                             <field name="start_date"/>
                             <field name="end_date"/>
                             <field name="max_occurrences"/>
@@ -70,6 +72,7 @@
                                 <list>
                                     <field name="name"/>
                                     <field name="tracking_code"/>
+                                    <field name="time_slot"/>
                                     <field name="status"/>
                                     <field name="create_date"/>
                                 </list>
@@ -88,5 +91,6 @@
         <field name="name">Recurring Shipments</field>
         <field name="res_model">sendtrack.recurring.shipment</field>
         <field name="view_mode">list,form</field>
+        <field name="domain">[('state', 'not in', ('pending_approval', 'rejected'))]</field>
     </record>
 </odoo>

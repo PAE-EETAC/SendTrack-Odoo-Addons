@@ -54,6 +54,10 @@ class SendTrackRecurringShipment(models.Model):
         string='Weekdays (comma separated)',
         help='Comma-separated codes: mon,tue,wed,thu,fri,sat,sun'
     )
+    time_slot = fields.Selection([
+        ('morning', 'Mañana'),
+        ('afternoon', 'Tarde'),
+    ], string='Franja horaria', default='morning', required=True)
 
     start_date = fields.Date(string='Start Date', default=fields.Date.context_today, required=True)
     end_date = fields.Date(string='End Date')
@@ -64,11 +68,13 @@ class SendTrackRecurringShipment(models.Model):
     last_run_date = fields.Date(string='Last Run Date', readonly=True)
 
     state = fields.Selection([
+        ('pending_approval', 'Pendiente de confirmación'),
         ('active', 'Active'),
         ('paused', 'Paused'),
         ('completed', 'Completed'),
         ('cancelled', 'Cancelled'),
-    ], string='Status', default='active', required=True)
+        ('rejected', 'Rejected'),
+    ], string='Status', default='pending_approval', required=True)
 
     shipment_ids = fields.One2many('sendtrack.shipment', 'recurring_id', string='Generated Shipments')
     shipment_count = fields.Integer(string='Generated Count', compute='_compute_shipment_count')
@@ -121,14 +127,6 @@ class SendTrackRecurringShipment(models.Model):
                         return candidate
         return start
 
-    def _check_completion_limits(self, candidate_next_date):
-        self.ensure_one()
-        if self.max_occurrences and self.max_occurrences > 0 and self.occurrences_created >= self.max_occurrences:
-            return True
-        if self.end_date and candidate_next_date and candidate_next_date > self.end_date:
-            return True
-        return False
-
     def generate_shipment_instance(self, run_date=None):
         self.ensure_one()
         today = run_date or fields.Date.context_today(self)
@@ -138,6 +136,7 @@ class SendTrackRecurringShipment(models.Model):
             'receiver_id': self.receiver_id.id,
             'delivery_address': self.delivery_address,
             'weight': self.weight,
+            'time_slot': self.time_slot,
             'notes': self.notes or f'Envío recurrente ({self.name})',
             'status': 'draft',
             'recurring_id': self.id,
@@ -202,6 +201,8 @@ class SendTrackRecurringShipment(models.Model):
             'company_name': self.company_partner_id.name if self.company_partner_id else '',
             'sender_id': self.sender_id.id,
             'sender_name': self.sender_id.name,
+            'sender_email': self.sender_id.email or '',
+            'sender_phone': self.sender_id.phone or '',
             'receiver_id': self.receiver_id.id,
             'receiver_name': self.receiver_id.name,
             'receiver_email': self.receiver_id.email or '',
@@ -218,10 +219,12 @@ class SendTrackRecurringShipment(models.Model):
             'interval_count': self.interval_count,
             'interval_unit': self.interval_unit,
             'weekdays': self._get_parsed_weekdays_codes(),
+            'time_slot': self.time_slot or 'morning',
             'start_date': str(self.start_date) if self.start_date else '',
             'end_date': str(self.end_date) if self.end_date else '',
             'max_occurrences': self.max_occurrences,
             'occurrences_created': self.occurrences_created,
+            'generated_count': self.occurrences_created,
             'next_run_date': str(self.next_run_date) if self.next_run_date else '',
             'last_run_date': str(self.last_run_date) if self.last_run_date else '',
             'state': self.state,
