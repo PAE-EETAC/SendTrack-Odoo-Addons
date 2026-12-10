@@ -1,5 +1,6 @@
+import base64
 import uuid
-from odoo import models, fields
+from odoo import models, fields, api
 
 
 class SendTrackShipment(models.Model):
@@ -21,6 +22,12 @@ class SendTrackShipment(models.Model):
         readonly=True,
         default=lambda self: uuid.uuid4().hex[:12].upper()
     )
+    qr_code = fields.Binary(
+        string='Código QR',
+        attachment=True,
+        readonly=True,
+        copy=False,
+    )
     sender_id = fields.Many2one('res.partner', string='Sender', required=True, ondelete='restrict')
     receiver_id = fields.Many2one('res.partner', string='Receiver', required=True, ondelete='restrict')
     delivery_address = fields.Text(string='Delivery Address', required=True)
@@ -39,12 +46,46 @@ class SendTrackShipment(models.Model):
     sale_order_id = fields.Many2one('sale.order', string='Sale Order', readonly=True, ondelete='set null')
     recurring_id = fields.Many2one('sendtrack.recurring.shipment', string='Recurring Plan', readonly=True, ondelete='set null')
 
+    def _build_qr_base64(self):
+        self.ensure_one()
+        qr_payload = f'SENDTRACK|{self.name}|{self.tracking_code}'
+        try:
+            png_bytes = self.env['ir.actions.report'].sudo().barcode(
+                'QR', qr_payload, width=220, height=220
+            )
+            if png_bytes:
+                return base64.b64encode(png_bytes).decode('utf-8')
+        except Exception:
+            pass
+        return False
+
+    def _ensure_qr_code(self):
+        for rec in self:
+            if not rec.qr_code:
+                qr_b64 = rec._build_qr_base64()
+                if qr_b64:
+                    rec.sudo().write({'qr_code': qr_b64})
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        records._ensure_qr_code()
+        return records
+
     def to_dict(self):
         self.ensure_one()
+        if not self.qr_code:
+            self._ensure_qr_code()
+
+        qr_b64 = ''
+        if self.qr_code:
+            qr_b64 = self.qr_code.decode('utf-8') if isinstance(self.qr_code, bytes) else str(self.qr_code)
+
         return {
             'id': self.id,
             'name': self.name,
             'tracking_code': self.tracking_code,
+            'qr_code': qr_b64,
             'sender_id': self.sender_id.id,
             'sender_name': self.sender_id.name,
             'sender_email': self.sender_id.email or '',
