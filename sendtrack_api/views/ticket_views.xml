@@ -11,6 +11,7 @@
                 <field name="shipment_id"/>
                 <field name="priority"/>
                 <field name="status"/>
+                <field name="response" optional="show"/>
                 <field name="create_date"/>
             </list>
         </field>
@@ -40,7 +41,12 @@
                         </group>
                         <group string="Ticket Properties">
                             <field name="priority"/>
+                            <field name="responded_by" readonly="1" invisible="not responded_by"/>
+                            <field name="responded_at" readonly="1" invisible="not responded_at"/>
                         </group>
+                    </group>
+                    <group string="Respuesta del Operario">
+                        <field name="response" nolabel="1" placeholder="Escribe aquí la respuesta para el usuario..."/>
                     </group>
                     <notebook>
                         <page string="Description">

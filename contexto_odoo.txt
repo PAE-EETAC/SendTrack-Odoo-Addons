@@ -1,0 +1,3973 @@
+=== CONTEXTO DEL PROYECTO ODOO ADDONS ===
+Fecha: 2026-12-10 08:56:47
+
+=== 1. ESTRUCTURA DEL PROYECTO ===
+./.gitignore
+./docker-compose.yml
+./Dockerfile
+./generar_contexto_addons.ps1
+./README.md
+./requirements.txt
+./logistics_companies/__init__.py
+./logistics_companies/__manifest__.py
+./logistics_companies/views/company_views.xml
+./sendtrack_api/__init__.py
+./sendtrack_api/__manifest__.py
+./sendtrack_api/controllers/auth.py
+./sendtrack_api/controllers/docs.py
+./sendtrack_api/controllers/invoice.py
+./sendtrack_api/controllers/jwt_auth.py
+./sendtrack_api/controllers/recurring_shipment.py
+./sendtrack_api/controllers/shipment.py
+./sendtrack_api/controllers/ticket.py
+./sendtrack_api/controllers/__init__.py
+./sendtrack_api/data/ir_cron_data.xml
+./sendtrack_api/models/recurring_shipment.py
+./sendtrack_api/models/shipment.py
+./sendtrack_api/models/ticket.py
+./sendtrack_api/models/__init__.py
+./sendtrack_api/security/ir.model.access.csv
+./sendtrack_api/views/menu_views.xml
+./sendtrack_api/views/recurring_shipment_views.xml
+./sendtrack_api/views/shipment_views.xml
+./sendtrack_api/views/ticket_views.xml
+
+=== 2. CODIGO FUENTE ===
+========================================
+ARCHIVO: ./docker-compose.yml
+========================================
+services:
+  web:
+    build: .
+    depends_on:
+      - db
+    ports:
+      - "8069:8069"
+    environment:
+      - HOST=db
+      - USER=odoo
+      - PASSWORD=odoo
+    volumes:
+      - odoo-web-data:/var/lib/odoo
+      - ./sendtrack_api:/mnt/extra-addons/sendtrack_api
+      - ./logistics_companies:/mnt/extra-addons/logistics_companies
+    command: -- -d odoo -i contacts,sale_management,sendtrack_api,logistics_companies --dev=reload,xml
+
+  db:
+    image: postgres:15
+    environment:
+      - POSTGRES_DB=postgres
+      - POSTGRES_PASSWORD=odoo
+      - POSTGRES_USER=odoo
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    volumes:
+      - odoo-db-data:/var/lib/postgresql/data/pgdata
+
+volumes:
+  odoo-web-data:
+  odoo-db-data:
+
+
+========================================
+ARCHIVO: ./README.md
+========================================
+# SendTrack - Odoo Addons
+
+Módulos personalizados de Odoo 19 para la plataforma SendTrack:
+
+- **`sendtrack_api`**: API REST para autenticación (JWT), envíos con creación automática de orden de venta en Sales y tickets de soporte.
+- **`logistics_companies`**: Catálogo en Odoo que muestra en una vista propia las empresas que tengan la etiqueta `Operador Logístico`.
+
+---
+
+## Swagger UI
+
+Documentación interactiva disponible en:
+- Interfaz: `http://localhost:8069/api/docs`
+- Especificación OpenAPI: `http://localhost:8069/api/openapi.json`
+
+---
+
+## Arranque en local
+
+1. Levantar contenedores:
+```bash
+docker compose up -d --build
+```
+
+2. Acceder a Odoo en `http://localhost:8069`:
+- Usuario: `admin`
+- Contraseña: `admin`
+
+---
+
+## Estructura
+
+```text
+├── sendtrack_api/          # Módulo API REST
+├── logistics_companies/    # Módulo catálogo Compañías
+├── docker-compose.yml      # Entorno Docker local (Odoo 19 + Postgres 15)
+├── Dockerfile              # Build con PyJWT
+└── requirements.txt        # Dependencias Python
+```
+
+---
+
+## Endpoints
+
+Todos los endpoints que devuelven datos retornan JSON plano (sin objetos anidados).
+
+### Auth
+
+#### Registro
+`POST /api/auth/register`
+
+Body:
+```json
+{
+  "name": "Pepe",
+  "email": "pepe@test.com",
+  "password": "1234password",
+  "phone": "600123456",
+  "street": "Calle Mayor 12"
+}
+```
+
+Respuesta (201):
+```json
+{
+  "user_id": 7,
+  "partner_id": 9,
+  "name": "Pepe",
+  "email": "pepe@test.com",
+  "phone": "600123456",
+  "street": "Calle Mayor 12"
+}
+```
+
+#### Login
+`POST /api/auth/login`
+
+Body:
+```json
+{
+  "email": "pepe@test.com",
+  "password": "1234password"
+}
+```
+
+Respuesta (200):
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user_id": 7,
+  "partner_id": 9,
+  "name": "Pepe",
+  "email": "pepe@test.com",
+  "phone": "600123456",
+  "street": "Calle Mayor 12"
+}
+```
+
+#### Logout
+`POST /api/auth/logout`
+
+Respuesta (200):
+```json
+{
+  "status": "logged_out"
+}
+```
+
+#### Actualizar perfil
+`PUT /api/auth/me`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Body:
+```json
+{
+  "name": "Pepe Garcia",
+  "phone": "600987654",
+  "street": "Avinguda Diagonal 200"
+}
+```
+
+Respuesta (200):
+```json
+{
+  "user_id": 7,
+  "partner_id": 9,
+  "name": "Pepe Garcia",
+  "email": "pepe@test.com",
+  "phone": "600987654",
+  "street": "Avinguda Diagonal 200"
+}
+```
+
+---
+
+### Envíos
+
+#### Crear envío
+`POST /api/shipments`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Body:
+```json
+{
+  "sender_id": 1,
+  "receiver_id": 9,
+  "delivery_address": "Av Diagonal 100, Barcelona",
+  "weight": 1.5,
+  "product_id": 1,
+  "price_unit": 25.50,
+  "quantity": 1.0,
+  "notes": "Dejar en portería"
+}
+```
+
+Respuesta (201):
+```json
+{
+  "id": 1,
+  "name": "SHP-A1B2C3D4",
+  "tracking_code": "E5F6G7H8I9J0",
+  "sender_id": 1,
+  "sender_name": "My Company",
+  "receiver_id": 9,
+  "receiver_name": "Pepe",
+  "receiver_email": "pepe@test.com",
+  "receiver_phone": "600123456",
+  "delivery_address": "Av Diagonal 100, Barcelona",
+  "weight": 1.5,
+  "status": "draft",
+  "notes": "Dejar en portería",
+  "sale_order_id": 2,
+  "sale_order_name": "S00002",
+  "sale_state": "sale",
+  "amount_total": 30.85,
+  "product_id": 1,
+  "product_name": "Servicio de Envío",
+  "quantity": 1.0,
+  "price_unit": 25.50,
+  "created_at": "2026-10-23 07:50:00"
+}
+```
+
+#### Mis envíos
+`GET /api/shipments/me`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+#### Envíos por persona
+`GET /api/shipments/person/<partner_id>`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Query param opcional: `?role=sender` o `?role=receiver`
+
+#### Tracking de envío
+`GET /api/shipments/track/<tracking_code>`
+
+Respuesta (200):
+```json
+{
+  "id": 1,
+  "name": "SHP-A1B2C3D4",
+  "tracking_code": "E5F6G7H8I9J0",
+  "sender_id": 1,
+  "sender_name": "My Company",
+  "receiver_id": 9,
+  "receiver_name": "Pepe",
+  "receiver_email": "pepe@test.com",
+  "receiver_phone": "600123456",
+  "delivery_address": "Av Diagonal 100, Barcelona",
+  "weight": 1.5,
+  "status": "draft",
+  "notes": "Dejar en portería",
+  "created_at": "2026-10-23 07:50:00"
+}
+```
+
+#### Actualizar envío en borrador
+`PUT /api/shipments/<shipment_id>`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Body:
+```json
+{
+  "delivery_address": "Carrer Nou 45, Barcelona",
+  "notes": "Dejar con el conserje",
+  "weight": 2.0
+}
+```
+
+Respuesta (200):
+```json
+{
+  "id": 1,
+  "name": "SHP-A1B2C3D4",
+  "tracking_code": "E5F6G7H8I9J0",
+  "delivery_address": "Carrer Nou 45, Barcelona",
+  "weight": 2.0,
+  "status": "draft",
+  "notes": "Dejar con el conserje"
+}
+```
+
+#### Consultar presupuesto o venta de un envío
+`GET /api/shipments/<shipment_id>/sale`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Respuesta (200):
+```json
+{
+  "sale_order_id": 2,
+  "sale_order_name": "S00002",
+  "state": "draft",
+  "partner_id": 9,
+  "partner_name": "Pepe",
+  "amount_untaxed": 25.50,
+  "amount_tax": 5.35,
+  "amount_total": 30.85,
+  "shipment_id": 1,
+  "shipment_name": "SHP-A1B2C3D4",
+  "shipment_tracking_code": "E5F6G7H8I9J0",
+  "product_id": 1,
+  "product_name": "Servicio de Envío",
+  "quantity": 1.0,
+  "price_unit": 25.50,
+  "date_order": "2026-10-29 18:00:00"
+}
+```
+
+#### Confirmar presupuesto de un envío
+`POST /api/shipments/<shipment_id>/sale/confirm`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Respuesta (200):
+```json
+{
+  "message": "Quotation confirmed successfully",
+  "sale_order_id": 2,
+  "sale_order_name": "S00002",
+  "state": "sale",
+  "partner_id": 9,
+  "partner_name": "Pepe",
+  "amount_total": 30.85
+}
+```
+
+#### Generar factura borrador desde un envío
+`POST /api/shipments/<shipment_id>/invoice`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Respuesta (201):
+```json
+{
+  "message": "Draft invoice created successfully",
+  "invoice_id": 5,
+  "invoice_name": "Draft",
+  "state": "draft",
+  "payment_state": "not_paid",
+  "invoice_date": "2026-10-30",
+  "partner_id": 9,
+  "partner_name": "Pepe",
+  "amount_untaxed": 25.50,
+  "amount_tax": 5.35,
+  "amount_total": 30.85,
+  "currency": "EUR",
+  "shipment_id": 1,
+  "sale_order_id": 2
+}
+```
+
+#### Publicar factura de un envío
+`POST /api/shipments/<shipment_id>/invoice/post`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Respuesta (200):
+```json
+{
+  "message": "Invoice posted successfully",
+  "invoice_id": 5,
+  "invoice_name": "INV/2026/00001",
+  "state": "posted",
+  "payment_state": "not_paid",
+  "invoice_date": "2026-10-30",
+  "partner_id": 9,
+  "partner_name": "Pepe",
+  "amount_untaxed": 25.50,
+  "amount_tax": 5.35,
+  "amount_total": 30.85,
+  "currency": "EUR",
+  "shipment_id": 1,
+  "sale_order_id": 2
+}
+```
+
+#### Consultar factura de un envío
+`GET /api/shipments/<shipment_id>/invoice`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+Retorna los datos de la factura e incluye el campo `pdf_base64` con el contenido codificado en Base64.
+
+#### Descargar archivo PDF de la factura de un envío
+`GET /api/shipments/<shipment_id>/invoice/pdf`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+Respuesta: `200 OK` (`application/pdf`) con el archivo PDF oficial generado por Odoo.
+
+---
+
+### Facturas
+
+#### Descargar archivo PDF de una factura por ID
+`GET /api/invoices/<invoice_id>/pdf`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+Respuesta: `200 OK` (`application/pdf`) con el archivo PDF oficial generado por Odoo.
+
+#### Publicar factura por ID
+`POST /api/invoices/<invoice_id>/post`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+#### Listar mis facturas
+`GET /api/invoices/me`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Respuesta (200):
+```json
+[
+  {
+    "id": 5,
+    "name": "INV/2026/00001",
+    "move_type": "out_invoice",
+    "state": "posted",
+    "payment_state": "not_paid",
+    "invoice_date": "2026-10-29",
+    "invoice_date_due": "2026-11-29",
+    "partner_id": 9,
+    "partner_name": "Pepe",
+    "amount_untaxed": 25.50,
+    "amount_tax": 5.35,
+    "amount_total": 30.85,
+    "currency": "EUR"
+  }
+]
+```
+
+#### Listar facturas de una persona
+`GET /api/invoices/person/<partner_id>`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+*(Requiere ser el propio usuario o administrador).*
+
+---
+
+### Tickets
+
+#### Crear ticket
+`POST /api/tickets`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Body:
+```json
+{
+  "title": "Paquete dañado",
+  "description": "La caja ha llegado rota",
+  "partner_id": 9,
+  "tracking_code": "E5F6G7H8I9J0",
+  "priority": "high"
+}
+```
+
+Respuesta (201):
+```json
+{
+  "id": 1,
+  "name": "TCK-9A8B7C6D",
+  "title": "Paquete dañado",
+  "description": "La caja ha llegado rota",
+  "partner_id": 9,
+  "partner_name": "Pepe",
+  "partner_email": "pepe@test.com",
+  "shipment_id": 1,
+  "shipment_tracking_code": "E5F6G7H8I9J0",
+  "priority": "high",
+  "status": "open",
+  "created_at": "2026-10-12 18:05:00"
+}
+```
+
+#### Listar tickets de una persona
+`GET /api/tickets/person/<partner_id>`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+#### Actualizar ticket
+`PUT /api/tickets/<ticket_id>`
+
+Headers:
+```http
+Authorization: Bearer <token>
+```
+
+Body:
+```json
+{
+  "title": "Paquete dañado - Actualización",
+  "description": "El paquete presenta rotura en la esquina superior",
+  "priority": "medium",
+  "status": "in_progress"
+}
+```
+
+Respuesta (200):
+```json
+{
+  "id": 1,
+  "name": "TCK-9A8B7C6D",
+  "title": "Paquete dañado - Actualización",
+  "description": "El paquete presenta rotura en la esquina superior",
+  "partner_id": 9,
+  "partner_name": "Pepe",
+  "partner_email": "pepe@test.com",
+  "shipment_id": 1,
+  "shipment_tracking_code": "E5F6G7H8I9J0",
+  "priority": "medium",
+  "status": "in_progress",
+  "created_at": "2026-10-12 18:05:00"
+}
+```
+
+
+========================================
+ARCHIVO: ./logistics_companies/__init__.py
+========================================
+pass
+
+
+========================================
+ARCHIVO: ./logistics_companies/__manifest__.py
+========================================
+{
+    'name': 'Compañías',
+    'version': '19.0.1.0.0',
+    'category': 'Services',
+    'summary': 'Catálogo de operadores logísticos',
+    'depends': ['base', 'contacts'],
+    'data': [
+        'views/company_views.xml',
+    ],
+    'installable': True,
+    'application': True,
+    'auto_install': False,
+    'license': 'LGPL-3',
+}
+
+
+========================================
+ARCHIVO: ./logistics_companies/views/company_views.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_logistics_companies" model="ir.actions.act_window">
+        <field name="name">Compañías</field>
+        <field name="res_model">res.partner</field>
+        <field name="view_mode">kanban,list,form</field>
+        <field name="domain">['|', ('category_id.name', 'ilike', 'Operador Log'), ('category_id.name', 'ilike', 'Logist')]</field>
+        <field name="context">{'default_is_company': True}</field>
+        <field name="search_view_id" ref="base.view_res_partner_filter"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Crea una nueva compañía logística
+            </p>
+        </field>
+    </record>
+
+    <menuitem id="menu_logistics_companies_root"
+              name="Compañías"
+              action="action_logistics_companies"
+              web_icon="contacts,static/description/icon.png"
+              sequence="25"/>
+
+    <menuitem id="menu_logistics_companies_sub"
+              name="Compañías"
+              parent="menu_logistics_companies_root"
+              action="action_logistics_companies"
+              sequence="1"/>
+</odoo>
+
+
+========================================
+ARCHIVO: ./sendtrack_api/__init__.py
+========================================
+from . import models
+from . import controllers
+
+
+========================================
+ARCHIVO: ./sendtrack_api/__manifest__.py
+========================================
+{
+    'name': 'SendTrack REST API',
+    'version': '19.0.2.0.0',
+    'category': 'Services',
+    'summary': 'REST API for B2C/B2B authentication, contacts, shipments, recurring deliveries and tickets',
+    'depends': ['base', 'contacts', 'sale_management', 'account'],
+    'data': [
+        'security/ir.model.access.csv',
+        'data/ir_cron_data.xml',
+        'views/shipment_views.xml',
+        'views/recurring_shipment_views.xml',
+        'views/ticket_views.xml',
+        'views/menu_views.xml',
+    ],
+    'external_dependencies': {
+        'python': ['pyjwt'],
+    },
+    'installable': True,
+    'application': True,
+    'auto_install': False,
+    'license': 'LGPL-3',
+}
+
+========================================
+ARCHIVO: ./sendtrack_api/controllers/auth.py
+========================================
+import json
+from odoo import http
+from odoo.http import request
+from odoo.exceptions import AccessDenied
+from .jwt_auth import generate_token, jwt_required, validate_token
+
+
+class AuthApiController(http.Controller):
+
+    def _get_or_create_b2b_tag(self):
+        tag_model = request.env['res.partner.category'].sudo()
+        tag = tag_model.search([('name', '=', 'Cliente B2B')], limit=1)
+        if not tag:
+            tag = tag_model.create({'name': 'Cliente B2B'})
+        return tag
+
+    def _build_b2b_user_payload(self, user, partner, token=None):
+        company_partner = partner.parent_id if (partner.parent_id and partner.parent_id.is_company) else (
+            partner if partner.is_company else None
+        )
+        data = {
+            'user_id': user.id,
+            'partner_id': partner.id,
+            'name': user.name,
+            'email': user.email or '',
+            'phone': partner.phone or '',
+            'street': partner.street or '',
+            'job_position': partner.function or '',
+            'is_business': bool(company_partner),
+            'company_partner_id': company_partner.id if company_partner else None,
+            'company_name': company_partner.name if company_partner else '',
+            'company_vat': (company_partner.vat or '') if company_partner else '',
+            'company_street': (company_partner.street or '') if company_partner else '',
+            'company_phone': (company_partner.phone or '') if company_partner else '',
+        }
+        if token:
+            data['token'] = token
+        return data
+
+    # -------------------------------------------------------------------------
+    # ENDPOINTS B2C ESTÁNDAR (RETROCOMPATIBLES)
+    # -------------------------------------------------------------------------
+
+    @http.route('/api/auth/login', type='http', auth='public', methods=['POST'], csrf=False)
+    def login(self, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        login = payload.get('login') or payload.get('email')
+        password = payload.get('password')
+
+        if not login or not password:
+            return request.make_json_response({'error': 'Fields email and password are required'}, status=400)
+
+        try:
+            credential = {'login': login, 'password': password, 'type': 'password'}
+            auth_info = request.session.authenticate(request.env, credential)
+            uid = auth_info.get('uid') or request.session.uid
+            if not uid:
+                return request.make_json_response({'error': 'Invalid credentials'}, status=401)
+
+            user = request.env['res.users'].sudo().browse(uid)
+            partner = user.partner_id
+
+            token = generate_token(user.id, partner.id)
+
+            response_data = {
+                'token': token,
+                'user_id': user.id,
+                'partner_id': partner.id,
+                'name': user.name,
+                'email': user.email or '',
+                'phone': partner.phone or '',
+                'street': partner.street or ''
+            }
+            return request.make_json_response(response_data, status=200)
+        except AccessDenied:
+            return request.make_json_response({'error': 'Invalid credentials'}, status=401)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/auth/logout', type='http', auth='public', methods=['POST'], csrf=False)
+    def logout(self, **kwargs):
+        return request.make_json_response({'status': 'logged_out'}, status=200)
+
+    @http.route('/api/auth/me', type='http', auth='public', methods=['PUT'], csrf=False)
+    @jwt_required
+    def update_profile(self, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_id = int(token_data.get('user_id'))
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        if not user.exists():
+            return request.make_json_response({'error': 'User not found'}, status=404)
+
+        partner = user.partner_id
+        vals_user = {}
+        vals_partner = {}
+
+        if 'name' in payload and payload['name']:
+            vals_user['name'] = payload['name']
+            vals_partner['name'] = payload['name']
+        if 'phone' in payload:
+            vals_partner['phone'] = payload['phone']
+        if 'street' in payload:
+            vals_partner['street'] = payload['street']
+
+        try:
+            if vals_user:
+                user.write(vals_user)
+            if vals_partner:
+                partner.write(vals_partner)
+
+            return request.make_json_response({
+                'user_id': user.id,
+                'partner_id': partner.id,
+                'name': user.name,
+                'email': user.email or '',
+                'phone': partner.phone or '',
+                'street': partner.street or ''
+            }, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/auth/register', type='http', auth='public', methods=['POST'], csrf=False)
+    def register(self, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        name = payload.get('name')
+        email = payload.get('email')
+        password = payload.get('password')
+        phone = payload.get('phone', '')
+        street = payload.get('street', '')
+
+        if not name or not email or not password:
+            return request.make_json_response({'error': 'Fields name, email and password are required'}, status=400)
+
+        existing_user = request.env['res.users'].sudo().search([('login', '=', email)], limit=1)
+        if existing_user:
+            return request.make_json_response({'error': 'User with this email already exists'}, status=409)
+
+        try:
+            company = request.env['res.company'].sudo().search([], order='id asc', limit=1)
+            company_id = company.id if company else 1
+
+            user = request.env['res.users'].sudo().with_company(company_id).create({
+                'name': name,
+                'login': email,
+                'email': email,
+                'password': password,
+                'company_id': company_id,
+                'company_ids': [(6, 0, [company_id])],
+            })
+
+            partner = user.partner_id
+            partner.sudo().write({
+                'phone': phone,
+                'street': street,
+                'company_id': company_id,
+            })
+
+            response_data = {
+                'user_id': user.id,
+                'partner_id': partner.id,
+                'name': user.name,
+                'email': user.email,
+                'phone': phone,
+                'street': street
+            }
+            return request.make_json_response(response_data, status=201)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    # -------------------------------------------------------------------------
+    # ENDPOINTS B2B (EMPRESAS Y EMPLEADOS VINCULADOS)
+    # -------------------------------------------------------------------------
+
+    @http.route('/api/auth/business/register', type='http', auth='public', methods=['POST'], csrf=False)
+    def register_business(self, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        name = (payload.get('name') or '').strip()
+        email = (payload.get('email') or '').strip()
+        password = payload.get('password') or ''
+        phone = (payload.get('phone') or '').strip()
+        street = (payload.get('street') or '').strip()
+        job_position = (payload.get('job_position') or '').strip()
+
+        company_name = (payload.get('company_name') or '').strip()
+        company_vat = (payload.get('company_vat') or payload.get('vat') or '').strip()
+        company_street = (payload.get('company_street') or street).strip()
+        company_phone = (payload.get('company_phone') or phone).strip()
+
+        if not name or not email or not password or not company_name:
+            return request.make_json_response({
+                'error': 'Los campos name, email, password y company_name son obligatorios'
+            }, status=400)
+
+        existing_user = request.env['res.users'].sudo().search([('login', '=', email)], limit=1)
+        if existing_user:
+            return request.make_json_response({'error': 'Ya existe un usuario registrado con este email'}, status=409)
+
+        try:
+            odoo_company = request.env['res.company'].sudo().search([], order='id asc', limit=1)
+            odoo_company_id = odoo_company.id if odoo_company else 1
+            b2b_tag = self._get_or_create_b2b_tag()
+            partner_model = request.env['res.partner'].sudo()
+
+            # Buscar empresa existente por CIF/VAT o por email corporativo (si recibió un plan previo)
+            company_partner = False
+            if company_vat:
+                company_partner = partner_model.search([
+                    ('is_company', '=', True),
+                    ('vat', '=ilike', company_vat)
+                ], limit=1)
+            if not company_partner and email:
+                company_partner = partner_model.search([
+                    ('is_company', '=', True),
+                    ('email', '=ilike', email)
+                ], limit=1)
+
+            if not company_partner:
+                company_partner = partner_model.create({
+                    'name': company_name,
+                    'is_company': True,
+                    'company_type': 'company',
+                    'vat': company_vat or False,
+                    'street': company_street,
+                    'phone': company_phone,
+                    'email': email,
+                    'company_id': odoo_company_id,
+                    'category_id': [(4, b2b_tag.id)],
+                })
+            else:
+                update_vals = {
+                    'category_id': [(4, b2b_tag.id)],
+                }
+                if company_name and not company_partner.name:
+                    update_vals['name'] = company_name
+                if company_vat and not company_partner.vat:
+                    update_vals['vat'] = company_vat
+                if company_street and not company_partner.street:
+                    update_vals['street'] = company_street
+                if company_phone and not company_partner.phone:
+                    update_vals['phone'] = company_phone
+                if email and not company_partner.email:
+                    update_vals['email'] = email
+                if not company_partner.company_id:
+                    update_vals['company_id'] = odoo_company_id
+                company_partner.write(update_vals)
+
+            # Crear usuario en Odoo y vincular su contacto como empleado de la empresa
+            user = request.env['res.users'].sudo().with_company(odoo_company_id).create({
+                'name': name,
+                'login': email,
+                'email': email,
+                'password': password,
+                'company_id': odoo_company_id,
+                'company_ids': [(6, 0, [odoo_company_id])],
+            })
+
+            partner = user.partner_id
+            partner.sudo().write({
+                'parent_id': company_partner.id,
+                'type': 'contact',
+                'function': job_position,
+                'phone': phone,
+                'street': street or company_street,
+                'company_id': odoo_company_id,
+                'category_id': [(4, b2b_tag.id)],
+            })
+
+            token = generate_token(user.id, partner.id)
+            response_data = self._build_b2b_user_payload(user, partner, token=token)
+            return request.make_json_response(response_data, status=201)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/auth/business/login', type='http', auth='public', methods=['POST'], csrf=False)
+    def login_business(self, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        login = payload.get('login') or payload.get('email')
+        password = payload.get('password')
+
+        if not login or not password:
+            return request.make_json_response({'error': 'Los campos email y password son obligatorios'}, status=400)
+
+        try:
+            credential = {'login': login, 'password': password, 'type': 'password'}
+            auth_info = request.session.authenticate(request.env, credential)
+            uid = auth_info.get('uid') or request.session.uid
+            if not uid:
+                return request.make_json_response({'error': 'Credenciales inválidas'}, status=401)
+
+            user = request.env['res.users'].sudo().browse(uid)
+            partner = user.partner_id
+
+            is_b2b = bool((partner.parent_id and partner.parent_id.is_company) or partner.is_company)
+            if not is_b2b:
+                return request.make_json_response({
+                    'error': 'Esta cuenta corresponde a un cliente particular (B2C). Accede desde la app SendTrack estándar o registra una empresa.'
+                }, status=403)
+
+            token = generate_token(user.id, partner.id)
+            response_data = self._build_b2b_user_payload(user, partner, token=token)
+            return request.make_json_response(response_data, status=200)
+        except AccessDenied:
+            return request.make_json_response({'error': 'Credenciales inválidas'}, status=401)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/auth/business/me', type='http', auth='public', methods=['GET', 'PUT'], csrf=False)
+    @jwt_required
+    def business_profile(self, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_id = int(token_data.get('user_id'))
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        if not user.exists():
+            return request.make_json_response({'error': 'User not found'}, status=404)
+
+        partner = user.partner_id
+        company_partner = partner.parent_id if (partner.parent_id and partner.parent_id.is_company) else (
+            partner if partner.is_company else None
+        )
+
+        if request.httprequest.method == 'GET':
+            return request.make_json_response(self._build_b2b_user_payload(user, partner), status=200)
+
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        vals_user = {}
+        vals_partner = {}
+        vals_company = {}
+
+        if payload.get('name'):
+            vals_user['name'] = payload['name']
+            vals_partner['name'] = payload['name']
+        if 'phone' in payload:
+            vals_partner['phone'] = payload['phone']
+        if 'street' in payload:
+            vals_partner['street'] = payload['street']
+        if 'job_position' in payload:
+            vals_partner['function'] = payload['job_position']
+
+        if company_partner:
+            if payload.get('company_name'):
+                vals_company['name'] = payload['company_name']
+            if 'company_vat' in payload:
+                vals_company['vat'] = payload['company_vat'] or False
+            if 'company_street' in payload:
+                vals_company['street'] = payload['company_street']
+            if 'company_phone' in payload:
+                vals_company['phone'] = payload['company_phone']
+
+        try:
+            if vals_user:
+                user.write(vals_user)
+            if vals_partner:
+                partner.write(vals_partner)
+            if vals_company and company_partner:
+                company_partner.write(vals_company)
+
+            return request.make_json_response(self._build_b2b_user_payload(user, partner), status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+========================================
+ARCHIVO: ./sendtrack_api/controllers/docs.py
+========================================
+from odoo import http
+from odoo.http import request
+
+
+class DocsApiController(http.Controller):
+
+    @http.route('/api/openapi.json', type='http', auth='public', methods=['GET'], csrf=False)
+    def openapi_json(self):
+        spec = {
+            "openapi": "3.0.0",
+            "info": {
+                "title": "SendTrack Odoo REST API",
+                "version": "1.1.0",
+                "description": "API REST para gestion de autenticacion, contactos, envios, ventas, facturacion y tickets en Odoo"
+            },
+            "servers": [
+                {"url": "/", "description": "Server"}
+            ],
+            "tags": [
+                {"name": "Autenticación", "description": "Registro, inicio de sesión y gestión de perfil de usuario"},
+                {"name": "Autenticación B2B", "description": "Registro, inicio de sesión y perfil de empresas y empleados vinculados"},
+                {"name": "Envíos", "description": "Gestión de paquetes, seguimiento y actualización de envíos"},
+                {"name": "Envíos recurrentes B2B", "description": "Creación, confirmación y gestión de planes de envíos recurrentes entre empresas"},
+                {"name": "Presupuestos y Ventas", "description": "Consulta y confirmación de presupuestos comerciales asociados a envíos"},
+                {"name": "Facturas", "description": "Generación, validación y consulta de facturas de clientes"},
+                {"name": "Tickets de Soporte", "description": "Gestión de incidencias y soporte técnico"}
+            ],
+            "paths": {
+                "/api/auth/business/register": {
+                    "post": {
+                        "tags": ["Autenticación B2B"],
+                        "summary": "Registrar empresa y empleado B2B",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["name", "email", "password", "company_name"],
+                                        "properties": {
+                                            "name": {"type": "string", "example": "Ana García"},
+                                            "email": {"type": "string", "format": "email", "example": "ana@empresa.com"},
+                                            "password": {"type": "string", "format": "password", "example": "mypassword123"},
+                                            "phone": {"type": "string", "example": "600112233"},
+                                            "street": {"type": "string", "example": "Calle Mayor 10"},
+                                            "job_position": {"type": "string", "example": "Responsable de logística"},
+                                            "company_name": {"type": "string", "example": "Empresa Demo S.L."},
+                                            "company_vat": {"type": "string", "example": "B12345678"},
+                                            "company_street": {"type": "string", "example": "Avenida Diagonal 200"},
+                                            "company_phone": {"type": "string", "example": "931234567"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {"description": "Empresa y empleado creados; devuelve un JWT"},
+                            "400": {"description": "Faltan campos obligatorios"},
+                            "409": {"description": "Ya existe un usuario con ese email"}
+                        }
+                    }
+                },
+                "/api/auth/business/login": {
+                    "post": {
+                        "tags": ["Autenticación B2B"],
+                        "summary": "Iniciar sesión como usuario B2B",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["email", "password"],
+                                        "properties": {
+                                            "email": {"type": "string", "format": "email", "example": "ana@empresa.com"},
+                                            "password": {"type": "string", "format": "password", "example": "mypassword123"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Login B2B correcto; devuelve un JWT"},
+                            "401": {"description": "Credenciales inválidas"},
+                            "403": {"description": "La cuenta no pertenece a una empresa"}
+                        }
+                    }
+                },
+                "/api/auth/business/me": {
+                    "get": {
+                        "tags": ["Autenticación B2B"],
+                        "summary": "Obtener el perfil B2B autenticado",
+                        "security": [{"BearerAuth": []}],
+                        "responses": {
+                            "200": {"description": "Perfil del empleado y de su empresa"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "404": {"description": "Usuario no encontrado"}
+                        }
+                    },
+                    "put": {
+                        "tags": ["Autenticación B2B"],
+                        "summary": "Actualizar el perfil B2B autenticado",
+                        "security": [{"BearerAuth": []}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {"type": "string", "example": "Ana García"},
+                                            "phone": {"type": "string", "example": "600998877"},
+                                            "street": {"type": "string", "example": "Calle Nueva 5"},
+                                            "job_position": {"type": "string", "example": "Directora de operaciones"},
+                                            "company_name": {"type": "string", "example": "Empresa Demo S.L."},
+                                            "company_vat": {"type": "string", "example": "B12345678"},
+                                            "company_street": {"type": "string", "example": "Avenida Diagonal 200"},
+                                            "company_phone": {"type": "string", "example": "931234567"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Perfil actualizado"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "404": {"description": "Usuario no encontrado"}
+                        }
+                    }
+                },
+                "/api/auth/register": {
+                    "post": {
+                        "tags": ["Autenticación"],
+                        "summary": "Registrar nuevo usuario y contacto",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["name", "email", "password"],
+                                        "properties": {
+                                            "name": {"type": "string", "example": "Carlos Gomez"},
+                                            "email": {"type": "string", "example": "carlos@test.com"},
+                                            "password": {"type": "string", "example": "mypassword123"},
+                                            "phone": {"type": "string", "example": "600112233"},
+                                            "street": {"type": "string", "example": "Calle Mayor 10"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {"description": "Usuario y contacto creados"},
+                            "400": {"description": "Parametros requeridos faltantes"},
+                            "409": {"description": "Email ya existente"}
+                        }
+                    }
+                },
+                "/api/auth/login": {
+                    "post": {
+                        "tags": ["Autenticación"],
+                        "summary": "Iniciar sesion",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["email", "password"],
+                                        "properties": {
+                                            "email": {"type": "string", "example": "carlos@test.com"},
+                                            "password": {"type": "string", "example": "mypassword123"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Login exitoso, devuelve token JWT"},
+                            "401": {"description": "Credenciales invalidas"}
+                        }
+                    }
+                },
+                "/api/auth/logout": {
+                    "post": {
+                        "tags": ["Autenticación"],
+                        "summary": "Cerrar sesion",
+                        "responses": {
+                            "200": {"description": "Sesion cerrada"}
+                        }
+                    }
+                },
+                "/api/auth/me": {
+                    "put": {
+                        "tags": ["Autenticación"],
+                        "summary": "Actualizar perfil del usuario autenticado",
+                        "security": [{"BearerAuth": []}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {"type": "string", "example": "Carlos Gomez"},
+                                            "phone": {"type": "string", "example": "611223344"},
+                                            "street": {"type": "string", "example": "Avinguda Diagonal 100"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Perfil actualizado exitosamente"},
+                            "401": {"description": "No autorizado"}
+                        }
+                    }
+                },
+                "/api/shipments": {
+                    "post": {
+                        "tags": ["Envíos"],
+                        "summary": "Crear envio para el usuario autenticado",
+                        "security": [{"BearerAuth": []}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["product_id", "price_unit"],
+                                        "properties": {
+                                            "product_id": {"type": "integer", "example": 1},
+                                            "price_unit": {"type": "number", "example": 25.50},
+                                            "quantity": {"type": "number", "example": 1.0},
+                                            "delivery_address": {"type": "string", "example": "Avenida Diagonal 200, Barcelona"},
+                                            "sender_id": {"type": "integer", "example": 68},
+                                            "weight": {"type": "number", "example": 2.5},
+                                            "time_slot": {"type": "string", "enum": ["morning", "afternoon"], "example": "morning"},
+                                            "notes": {"type": "string", "example": "Timbre 2B"},
+                                            "confirm_sale": {"type": "boolean", "example": True, "description": "Confirmar la venta inmediatamente (true) o dejar en presupuesto borrador (false)"}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {"description": "Envio creado exitosamente"},
+                            "400": {"description": "Datos obligatorios faltantes"}
+                        }
+                    }
+                },
+                "/api/shipments/{shipment_id}": {
+                    "put": {
+                        "tags": ["Envíos"],
+                        "summary": "Actualizar envio en borrador",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "shipment_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "delivery_address": {"type": "string", "example": "Carrer Nou 45, Barcelona"},
+                                            "notes": {"type": "string", "example": "Dejar con el conserje"},
+                                            "weight": {"type": "number", "example": 3.0},
+                                            "time_slot": {"type": "string", "enum": ["morning", "afternoon"]}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Envio actualizado exitosamente"},
+                            "400": {"description": "El envio solo se puede modificar en estado borrador"},
+                            "403": {"description": "No autorizado para modificar este envio"},
+                            "404": {"description": "Envio no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/me": {
+                    "get": {
+                        "tags": ["Envíos"],
+                        "summary": "Listar mis envios (usuario autenticado)",
+                        "security": [{"BearerAuth": []}],
+                        "responses": {
+                            "200": {"description": "Listado de envios del usuario"}
+                        }
+                    }
+                },
+                "/api/shipments/person/{partner_id}": {
+                    "get": {
+                        "tags": ["Envíos"],
+                        "summary": "Listar envios de una persona",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "partner_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            },
+                            {
+                                "name": "role",
+                                "in": "query",
+                                "required": False,
+                                "schema": {
+                                    "type": "string",
+                                    "enum": ["all", "sender", "receiver"],
+                                    "default": "all"
+                                }
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Listado de envios"},
+                            "404": {"description": "Contacto no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/track/{tracking_code}": {
+                    "get": {
+                        "tags": ["Envíos"],
+                        "summary": "Rastrear envio por tracking code",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "tracking_code",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "string"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Detalles del envio"},
+                            "404": {"description": "Envio no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/{shipment_id}/sale": {
+                    "get": {
+                        "tags": ["Presupuestos y Ventas"],
+                        "summary": "Consultar presupuesto o venta asociada a un envio",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "shipment_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Detalles del presupuesto o venta"},
+                            "403": {"description": "No autorizado para ver este presupuesto"},
+                            "404": {"description": "Envio o presupuesto no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/{shipment_id}/sale/confirm": {
+                    "post": {
+                        "tags": ["Presupuestos y Ventas"],
+                        "summary": "Confirmar presupuesto asociado a un envio",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "shipment_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Presupuesto confirmado exitosamente"},
+                            "400": {"description": "Estado invalido para confirmacion"},
+                            "403": {"description": "No autorizado para confirmar este presupuesto"},
+                            "404": {"description": "Envio o presupuesto no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/{shipment_id}/invoice": {
+                    "get": {
+                        "tags": ["Facturas"],
+                        "summary": "Consultar factura asociada a un envio",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "shipment_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Detalles de la factura"},
+                            "403": {"description": "No autorizado"},
+                            "404": {"description": "Envio o factura no encontrada"}
+                        }
+                    },
+                    "post": {
+                        "tags": ["Facturas"],
+                        "summary": "Generar factura borrador desde un envio",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "shipment_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "201": {"description": "Factura borrador creada exitosamente"},
+                            "400": {"description": "El pedido debe estar confirmado primero"},
+                            "409": {"description": "Ya existe una factura para este envio"}
+                        }
+                    }
+                },
+                "/api/shipments/{shipment_id}/invoice/post": {
+                    "post": {
+                        "tags": ["Facturas"],
+                        "summary": "Publicar factura de un envio",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "shipment_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Factura validada y publicada con numero oficial"},
+                            "404": {"description": "Factura borrador no encontrada"}
+                        }
+                    }
+                },
+                "/api/shipments/{shipment_id}/invoice/pdf": {
+                    "get": {
+                        "tags": ["Facturas"],
+                        "summary": "Descargar factura oficial en PDF asociada a un envio",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "shipment_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Archivo PDF de la factura (application/pdf)"},
+                            "403": {"description": "No autorizado"},
+                            "404": {"description": "Envio o factura no encontrada"},
+                            "500": {"description": "Error al renderizar el reporte PDF"}
+                        }
+                    }
+                },
+                "/api/invoices/{invoice_id}/post": {
+                    "post": {
+                        "tags": ["Facturas"],
+                        "summary": "Publicar factura por ID",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "invoice_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Factura validada y publicada"},
+                            "403": {"description": "No autorizado"},
+                            "404": {"description": "Factura no encontrada"}
+                        }
+                    }
+                },
+                "/api/invoices/{invoice_id}/pdf": {
+                    "get": {
+                        "tags": ["Facturas"],
+                        "summary": "Descargar archivo PDF oficial de una factura",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "invoice_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Archivo PDF de la factura (application/pdf)"},
+                            "403": {"description": "No autorizado"},
+                            "404": {"description": "Factura no encontrada"},
+                            "500": {"description": "Error al renderizar el reporte PDF"}
+                        }
+                    }
+                },
+                "/api/invoices/me": {
+                    "get": {
+                        "tags": ["Facturas"],
+                        "summary": "Listar facturas del usuario autenticado",
+                        "security": [{"BearerAuth": []}],
+                        "responses": {
+                            "200": {"description": "Listado de facturas"},
+                            "401": {"description": "No autenticado"}
+                        }
+                    }
+                },
+                "/api/invoices/person/{partner_id}": {
+                    "get": {
+                        "tags": ["Facturas"],
+                        "summary": "Listar facturas de un contacto",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "partner_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Listado de facturas"},
+                            "403": {"description": "No autorizado"},
+                            "404": {"description": "Contacto no encontrado"}
+                        }
+                    }
+                },
+                "/api/tickets": {
+                    "post": {
+                        "tags": ["Tickets de Soporte"],
+                        "summary": "Crear ticket de soporte",
+                        "security": [{"BearerAuth": []}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["title", "description", "partner_id"],
+                                        "properties": {
+                                            "title": {"type": "string", "example": "Paquete retrasado"},
+                                            "description": {"type": "string", "example": "No ha llegado en la fecha prevista"},
+                                            "partner_id": {"type": "integer", "example": 3},
+                                            "tracking_code": {"type": "string", "example": "8A7B6C5D4E3F"},
+                                            "priority": {
+                                                "type": "string",
+                                                "enum": ["low", "medium", "high"],
+                                                "default": "medium"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {"description": "Ticket creado"},
+                            "400": {"description": "Campos obligatorios faltantes"}
+                        }
+                    }
+                },
+                "/api/tickets/{ticket_id}": {
+                    "put": {
+                        "tags": ["Tickets de Soporte"],
+                        "summary": "Actualizar ticket de soporte",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "ticket_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "title": {"type": "string", "example": "Paquete danado - reclamacion"},
+                                            "description": {"type": "string", "example": "Se adjunta fotografia de la rotura"},
+                                            "priority": {
+                                                "type": "string",
+                                                "enum": ["low", "medium", "high"]
+                                            },
+                                            "status": {
+                                                "type": "string",
+                                                "enum": ["open", "in_progress", "resolved", "closed"]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Ticket actualizado exitosamente"},
+                            "400": {"description": "Datos o estado invalidos"},
+                            "403": {"description": "No autorizado"},
+                            "404": {"description": "Ticket no encontrado"}
+                        }
+                    }
+                },
+                "/api/tickets/person/{partner_id}": {
+                    "get": {
+                        "tags": ["Tickets de Soporte"],
+                        "summary": "Listar tickets de una persona",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [
+                            {
+                                "name": "partner_id",
+                                "in": "path",
+                                "required": True,
+                                "schema": {"type": "integer"}
+                            }
+                        ],
+                        "responses": {
+                            "200": {"description": "Listado de tickets"},
+                            "404": {"description": "Contacto no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring": {
+                    "post": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Crear una solicitud de plan de envío recurrente",
+                        "description": "Crea el plan en estado pending_approval sin activar ni generar envíos en Odoo hasta que la empresa receptora lo confirme.",
+                        "security": [{"BearerAuth": []}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["product_id", "price_unit"],
+                                        "properties": {
+                                            "product_id": {"type": "integer", "example": 1},
+                                            "price_unit": {"type": "number", "format": "float", "example": 25.5},
+                                            "quantity": {"type": "number", "format": "float", "default": 1.0, "example": 2.0},
+                                            "weight": {"type": "number", "format": "float", "default": 1.0, "example": 2.5},
+                                            "delivery_address": {"type": "string", "example": "Avenida Diagonal 200, Barcelona"},
+                                            "notes": {"type": "string", "example": "Entrega semanal"},
+                                            "confirm_sale": {"type": "boolean", "default": True, "example": True},
+                                            "sender_id": {"type": "integer", "example": 1},
+                                            "receiver_id": {"type": "integer", "example": 9},
+                                            "receiver_name": {"type": "string", "example": "Empresa Receptora S.L."},
+                                            "receiver_email": {"type": "string", "format": "email", "example": "logistica@receptora.com"},
+                                            "receiver_phone": {"type": "string", "example": "600123456"},
+                                            "recurrence_type": {"type": "string", "enum": ["interval", "weekly_days"], "default": "interval"},
+                                            "interval_count": {"type": "integer", "minimum": 1, "default": 1, "example": 1},
+                                            "interval_unit": {"type": "string", "enum": ["days", "weeks", "months"], "default": "weeks"},
+                                            "weekdays": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}, "example": ["mon", "wed"]},
+                                            "time_slot": {"type": "string", "enum": ["morning", "afternoon"], "default": "morning", "example": "morning", "description": "Franja horaria de recogida/entrega (morning = Mañana, afternoon = Tarde)"},
+                                            "start_date": {"type": "string", "format": "date", "example": "2026-12-01"},
+                                            "end_date": {"type": "string", "format": "date", "example": "2027-06-01"},
+                                            "max_occurrences": {"type": "integer", "minimum": 0, "default": 0, "example": 10}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "201": {"description": "Solicitud de plan recurrente creada en estado pending_approval"},
+                            "400": {"description": "Datos inválidos"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "404": {"description": "Cliente o producto no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/me": {
+                    "get": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Listar los planes recurrentes enviados y recibidos por la empresa",
+                        "description": "Devuelve todos los planes vinculados a la empresa (tanto como remitente role=sender como receptora role=receiver), incluyendo franja horaria (time_slot) y estado (pending_approval, active, paused, completed, cancelled, rejected).",
+                        "security": [{"BearerAuth": []}],
+                        "responses": {
+                            "200": {"description": "Listado de planes recurrentes"},
+                            "401": {"description": "Token ausente o inválido"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}": {
+                    "get": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Obtener un plan recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"description": "Detalle del plan (con time_slot, state y role) y sus envíos generados"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "El plan no pertenece a la empresa del usuario"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    },
+                    "put": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Actualizar un plan recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "state": {"type": "string", "enum": ["active", "paused", "cancelled"]},
+                                            "delivery_address": {"type": "string", "example": "Calle Nueva 5"},
+                                            "notes": {"type": "string"},
+                                            "weight": {"type": "number", "format": "float"},
+                                            "time_slot": {"type": "string", "enum": ["morning", "afternoon"]},
+                                            "interval_count": {"type": "integer", "minimum": 1},
+                                            "interval_unit": {"type": "string", "enum": ["days", "weeks", "months"]},
+                                            "weekdays": {"type": "array", "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}}
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {
+                            "200": {"description": "Plan actualizado"},
+                            "400": {"description": "Datos inválidos o el plan aún requiere confirmación de la empresa receptora"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "El plan no pertenece a la empresa del usuario"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    },
+                    "delete": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Cancelar un plan recurrente",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"description": "Plan cancelado"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "El plan no pertenece a la empresa del usuario"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}/accept": {
+                    "post": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Confirmar y activar un plan recurrente recibido",
+                        "description": "Endpoint exclusivo para la empresa receptora del plan. Cambia el estado de pending_approval a active, lo hace visible en Odoo y genera el primer envío si start_date es hoy o anterior.",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"description": "Plan recurrente confirmado y activado correctamente"},
+                            "400": {"description": "El plan no está en estado pending_approval"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "Solo la empresa receptora puede confirmar este plan"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}/reject": {
+                    "post": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Rechazar un plan recurrente recibido",
+                        "description": "Endpoint exclusivo para la empresa receptora del plan. Cambia el estado de pending_approval a rejected sin activarlo en Odoo.",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"description": "Plan recurrente rechazado"},
+                            "400": {"description": "El plan no está en estado pending_approval"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "Solo la empresa receptora puede rechazar este plan"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    }
+                },
+                "/api/shipments/recurring/{recurring_id}/trigger": {
+                    "post": {
+                        "tags": ["Envíos recurrentes B2B"],
+                        "summary": "Generar manualmente un envío del plan",
+                        "security": [{"BearerAuth": []}],
+                        "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "201": {"description": "Envío generado manualmente"},
+                            "400": {"description": "El plan está pendiente de confirmación, rechazado, cancelado o completado"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "403": {"description": "El plan no pertenece a la empresa del usuario"},
+                            "404": {"description": "Plan no encontrado"}
+                        }
+                    }
+                }
+            },
+            "components": {
+                "securitySchemes": {
+                    "BearerAuth": {
+                        "type": "http",
+                        "scheme": "bearer",
+                        "bearerFormat": "JWT"
+                    }
+                }
+            }
+        }
+        return request.make_json_response(spec, status=200)
+
+    @http.route('/api/docs', type='http', auth='public', methods=['GET'], csrf=False)
+    def swagger_ui(self):
+        html_content = """<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>SendTrack API - Swagger UI</title>
+    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.11.0/swagger-ui.css" />
+    <style>
+        body { margin: 0; padding: 0; background: #fafafa; }
+    </style>
+</head>
+<body>
+    <div id="swagger-ui"></div>
+    <script src="https://unpkg.com/swagger-ui-dist@5.11.0/swagger-ui-bundle.js"></script>
+    <script>
+        window.onload = function() {
+            SwaggerUIBundle({
+                url: "/api/openapi.json",
+                dom_id: '#swagger-ui',
+                deepLinking: true,
+                docExpansion: 'list',
+                presets: [
+                    SwaggerUIBundle.presets.apis,
+                    SwaggerUIBundle.SwaggerUIStandalonePreset
+                ]
+            });
+        };
+    </script>
+</body>
+</html>"""
+        return request.make_response(html_content, headers=[('Content-Type', 'text/html; charset=utf-8')])
+
+========================================
+ARCHIVO: ./sendtrack_api/controllers/invoice.py
+========================================
+from odoo import http
+from odoo.http import request
+from .jwt_auth import jwt_required, validate_token
+
+class InvoiceApiController(http.Controller):
+
+    def _invoice_to_dict(self, inv):
+        return {
+            'id': inv.id,
+            'name': inv.name if (inv.name and inv.name != '/') else 'Draft',
+            'move_type': inv.move_type,
+            'state': inv.state,
+            'payment_state': inv.payment_state or '',
+            'invoice_date': str(inv.invoice_date) if inv.invoice_date else '',
+            'invoice_date_due': str(inv.invoice_date_due) if inv.invoice_date_due else '',
+            'partner_id': inv.partner_id.id,
+            'partner_name': inv.partner_id.name,
+            'amount_untaxed': inv.amount_untaxed,
+            'amount_tax': inv.amount_tax,
+            'amount_total': inv.amount_total,
+            'currency': inv.currency_id.name if inv.currency_id else ''
+        }
+
+    @http.route('/api/invoices/me', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_my_invoices(self, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        partner_id = int(token_data.get('partner_id'))
+
+        try:
+            partner = request.env['res.partner'].sudo().browse(partner_id)
+            commercial = partner.commercial_partner_id or partner
+            if commercial.is_company:
+                partner_ids = request.env['res.partner'].sudo().search([
+                    '|', ('id', '=', commercial.id), ('parent_id', '=', commercial.id)
+                ]).ids
+            else:
+                partner_ids = [partner_id]
+
+            invoices = request.env['account.move'].sudo().search([
+                ('partner_id', 'in', partner_ids),
+                ('move_type', 'in', ['out_invoice', 'out_refund'])
+            ], order='invoice_date desc, id desc')
+            result = [self._invoice_to_dict(inv) for inv in invoices]
+            return request.make_json_response(result, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/invoices/person/<int:partner_id>', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_invoices_by_person(self, partner_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        token_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and token_partner_id != partner_id:
+            return request.make_json_response({'error': 'Forbidden: You can only view your own invoices'}, status=403)
+
+        partner = request.env['res.partner'].sudo().browse(int(partner_id))
+        if not partner.exists():
+            return request.make_json_response({'error': 'Partner not found'}, status=404)
+
+        try:
+            invoices = request.env['account.move'].sudo().search([
+                ('partner_id', '=', partner_id),
+                ('move_type', 'in', ['out_invoice', 'out_refund'])
+            ], order='invoice_date desc, id desc')
+            result = [self._invoice_to_dict(inv) for inv in invoices]
+            return request.make_json_response(result, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/invoices/<int:invoice_id>/post', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def post_invoice(self, invoice_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        inv = request.env['account.move'].sudo().browse(invoice_id)
+        if not inv.exists() or inv.move_type not in ['out_invoice', 'out_refund']:
+            return request.make_json_response({'error': 'Invoice not found'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and inv.partner_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to post this invoice'}, status=403)
+
+        if inv.state == 'posted':
+            return request.make_json_response({
+                'message': 'Invoice is already posted',
+                'invoice_id': inv.id,
+                'invoice_name': inv.name,
+                'state': inv.state,
+                'amount_total': inv.amount_total
+            }, status=200)
+
+        if inv.state == 'cancel':
+            return request.make_json_response({'error': 'Cancelled invoice cannot be posted'}, status=400)
+
+        try:
+            inv.action_post()
+            return request.make_json_response({
+                'message': 'Invoice posted successfully',
+                'invoice_id': inv.id,
+                'invoice_name': inv.name,
+                'state': inv.state,
+                'payment_state': inv.payment_state or 'not_paid',
+                'invoice_date': str(inv.invoice_date) if inv.invoice_date else '',
+                'partner_id': inv.partner_id.id,
+                'partner_name': inv.partner_id.name,
+                'amount_untaxed': inv.amount_untaxed,
+                'amount_tax': inv.amount_tax,
+                'amount_total': inv.amount_total,
+                'currency': inv.currency_id.name if inv.currency_id else ''
+            }, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/invoices/<int:invoice_id>/pdf', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def download_invoice_pdf(self, invoice_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        inv = request.env['account.move'].sudo().browse(invoice_id)
+        if not inv.exists() or inv.move_type not in ['out_invoice', 'out_refund']:
+            return request.make_json_response({'error': 'Invoice not found'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and inv.partner_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to download this invoice'}, status=403)
+
+        pdf_bytes = None
+        try:
+            pdf_bytes, _ = request.env['ir.actions.report'].sudo()._render_qweb_pdf(
+                'account.report_invoice_with_payments', [inv.id]
+            )
+        except Exception:
+            try:
+                pdf_bytes, _ = request.env['ir.actions.report'].sudo()._render_qweb_pdf(
+                    'account.report_invoice', [inv.id]
+                )
+            except Exception:
+                pdf_bytes = None
+
+        if not pdf_bytes:
+            return request.make_json_response({'error': 'Could not render invoice PDF from Odoo'}, status=500)
+
+        clean_name = (inv.name or f'inv_{inv.id}').replace('/', '_')
+        return request.make_response(
+            pdf_bytes,
+            headers=[
+                ('Content-Type', 'application/pdf'),
+                ('Content-Disposition', f'attachment; filename="factura_{clean_name}.pdf"'),
+            ]
+        )
+
+
+========================================
+ARCHIVO: ./sendtrack_api/controllers/jwt_auth.py
+========================================
+try:
+    import jwt
+except ImportError:
+    import subprocess
+    import sys
+    import os
+    import site
+    import importlib
+    try:
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--break-system-packages", "pyjwt"])
+    except Exception:
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--user", "--break-system-packages", "pyjwt"])
+    py_ver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    candidates = [
+        site.getusersitepackages(),
+        os.path.expanduser(f"~/.local/lib/{py_ver}/site-packages"),
+        f"/var/lib/odoo/.local/lib/{py_ver}/site-packages",
+        f"/home/odoo/.local/lib/{py_ver}/site-packages",
+        f"/usr/local/lib/{py_ver}/dist-packages",
+    ]
+    for path in candidates:
+        if path and os.path.isdir(path) and path not in sys.path:
+            sys.path.insert(0, path)
+    importlib.invalidate_caches()
+    import jwt
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+from odoo.http import request
+from odoo.tools import config
+
+SECRET_KEY = config.get('jwt_secret') or 'sendtrack_super_secure_jwt_secret_key_2026'
+ALGORITHM = 'HS256'
+
+def generate_token(user_id, partner_id=None):
+    payload = {
+        'user_id': user_id,
+        'partner_id': partner_id,
+        'iat': datetime.now(timezone.utc),
+        'exp': datetime.now(timezone.utc) + timedelta(days=1)
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+def validate_token(token):
+    try:
+        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
+        return None
+
+def jwt_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        auth_header = request.httprequest.headers.get('Authorization')
+        if not auth_header or not auth_header.startswith('Bearer '):
+            return request.make_json_response({'error': 'Token missing or invalid'}, status=401)
+
+        token = auth_header.split(' ', 1)[1]
+        payload = validate_token(token)
+        if not payload:
+            return request.make_json_response({'error': 'Unauthorized or token expired'}, status=401)
+
+        request.update_env(user=payload['user_id'])
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+========================================
+ARCHIVO: ./sendtrack_api/controllers/recurring_shipment.py
+========================================
+import json
+from datetime import datetime
+from odoo import http, fields
+from odoo.http import request
+from .jwt_auth import jwt_required, validate_token
+from ..models.recurring_shipment import WEEKDAY_MAP
+
+
+class RecurringShipmentApiController(http.Controller):
+
+    def _get_company_partner_ids(self, partner):
+        commercial = partner.commercial_partner_id or partner
+        if commercial.is_company:
+            return request.env['res.partner'].sudo().search([
+                '|', ('id', '=', commercial.id), ('parent_id', '=', commercial.id)
+            ]).ids
+        return [partner.id]
+
+    def _resolve_receiver_company(self, payload, default_partner):
+        partner_model = request.env['res.partner'].sudo()
+        users_model = request.env['res.users'].sudo()
+
+        def _to_company(p):
+            if not p:
+                return None
+            return p.commercial_partner_id if (p.commercial_partner_id and p.commercial_partner_id.is_company) else p
+
+        receiver_id = payload.get('receiver_id')
+        if receiver_id:
+            rec = partner_model.browse(int(receiver_id))
+            if rec.exists():
+                return _to_company(rec)
+
+        receiver_name = (payload.get('receiver_name') or '').strip()
+        receiver_email = (payload.get('receiver_email') or '').strip()
+        receiver_phone = (payload.get('receiver_phone') or '').strip()
+        delivery_address = (payload.get('delivery_address') or '').strip()
+
+        if receiver_email:
+            user = users_model.search([
+                '|', ('login', '=ilike', receiver_email), ('email', '=ilike', receiver_email)
+            ], limit=1)
+            if user and user.partner_id:
+                return _to_company(user.partner_id)
+
+            existing = partner_model.search([('email', '=ilike', receiver_email)], limit=1)
+            if existing:
+                return _to_company(existing)
+
+        if receiver_name:
+            existing_company = partner_model.search([
+                ('is_company', '=', True),
+                ('name', '=ilike', receiver_name),
+            ], limit=1)
+            if existing_company:
+                return existing_company
+
+            existing_any = partner_model.search([('name', '=ilike', receiver_name)], limit=1)
+            if existing_any:
+                return _to_company(existing_any)
+
+            return partner_model.create({
+                'name': receiver_name,
+                'email': receiver_email or False,
+                'phone': receiver_phone or False,
+                'street': delivery_address or False,
+                'is_company': True,
+                'company_type': 'company',
+            })
+
+        return default_partner
+
+    def _serialize_plan_for_caller(self, plan, caller_partner_ids, include_shipments=False):
+        data = plan.to_dict(include_shipments=include_shipments)
+        is_receiver = (plan.receiver_id.id in caller_partner_ids) and (plan.sender_id.id not in caller_partner_ids)
+        data['role'] = 'receiver' if is_receiver else 'sender'
+        return data
+
+    @http.route('/api/shipments/recurring', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def create_recurring_shipment(self, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        product_id = payload.get('product_id')
+        price_unit = payload.get('price_unit')
+        quantity = payload.get('quantity', 1.0)
+        weight = payload.get('weight', 1.0)
+        delivery_address = (payload.get('delivery_address') or '').strip()
+        notes = payload.get('notes', '')
+        confirm_sale = payload.get('confirm_sale', True)
+
+        recurrence_type = payload.get('recurrence_type', 'interval')
+        interval_count = int(payload.get('interval_count', 1))
+        interval_unit = payload.get('interval_unit', 'weeks')
+        weekdays_raw = payload.get('weekdays', [])
+        time_slot = (payload.get('time_slot') or 'morning').strip().lower()
+        start_date_str = payload.get('start_date')
+        end_date_str = payload.get('end_date')
+        max_occurrences = int(payload.get('max_occurrences', 0) or 0)
+
+        if not product_id or price_unit is None:
+            return request.make_json_response({'error': 'Fields product_id and price_unit are required'}, status=400)
+
+        if time_slot not in ('morning', 'afternoon'):
+            return request.make_json_response({'error': 'time_slot must be morning or afternoon'}, status=400)
+
+        if recurrence_type not in ('interval', 'weekly_days'):
+            return request.make_json_response({'error': 'recurrence_type must be interval or weekly_days'}, status=400)
+
+        if recurrence_type == 'interval' and interval_unit not in ('days', 'weeks', 'months'):
+            return request.make_json_response({'error': 'interval_unit must be days, weeks or months'}, status=400)
+
+        weekdays_clean = []
+        if isinstance(weekdays_raw, str):
+            weekdays_raw = [x.strip() for x in weekdays_raw.split(',') if x.strip()]
+        if isinstance(weekdays_raw, list):
+            weekdays_clean = [w.lower().strip() for w in weekdays_raw if str(w).lower().strip() in WEEKDAY_MAP]
+
+        if recurrence_type == 'weekly_days' and not weekdays_clean:
+            return request.make_json_response({
+                'error': 'Debes seleccionar al menos un día de la semana (mon, tue, wed, thu, fri, sat, sun)'
+            }, status=400)
+
+        try:
+            quantity = float(quantity)
+            price_unit = float(price_unit)
+            weight = float(weight)
+        except (ValueError, TypeError):
+            return request.make_json_response({'error': 'quantity, price_unit and weight must be numeric'}, status=400)
+
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        customer_partner_id = int(token_data.get('partner_id'))
+
+        partner_model = request.env['res.partner'].sudo()
+        customer = partner_model.browse(customer_partner_id)
+        if not customer.exists():
+            return request.make_json_response({'error': 'Customer partner not found'}, status=404)
+
+        company_partner = customer.commercial_partner_id if customer.commercial_partner_id.is_company else customer
+        caller_partner_ids = self._get_company_partner_ids(customer)
+
+        if not delivery_address:
+            delivery_address = company_partner.street or customer.street
+            if not delivery_address:
+                return request.make_json_response({'error': 'delivery_address is required'}, status=400)
+
+        product = request.env['product.product'].sudo().browse(int(product_id))
+        if not product.exists():
+            return request.make_json_response({'error': 'Product not found'}, status=404)
+
+        has_external_receiver = bool(
+            (payload.get('receiver_name') or '').strip()
+            or (payload.get('receiver_email') or '').strip()
+            or payload.get('receiver_id')
+        )
+        if has_external_receiver:
+            sender = company_partner
+            receiver = self._resolve_receiver_company(payload, customer)
+        else:
+            sender_id = payload.get('sender_id')
+            if sender_id:
+                sender = partner_model.browse(int(sender_id))
+                if not sender.exists():
+                    return request.make_json_response({'error': 'Sender partner not found'}, status=404)
+            else:
+                odoo_company = request.env['res.company'].sudo().search([], order='id asc', limit=1)
+                sender = odoo_company.partner_id if odoo_company and odoo_company.partner_id else partner_model.search([], limit=1)
+            receiver = company_partner
+
+        today = fields.Date.context_today(request.env['sendtrack.recurring.shipment'])
+        try:
+            start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date() if start_date_str else today
+            end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date() if end_date_str else False
+        except ValueError:
+            return request.make_json_response({'error': 'Dates must use YYYY-MM-DD format'}, status=400)
+
+        if end_date and end_date < start_date:
+            return request.make_json_response({'error': 'end_date cannot be earlier than start_date'}, status=400)
+
+        try:
+            # Se crea en estado pending_approval: no aparece en Odoo ni genera envíos hasta aceptación del receptor
+            plan = request.env['sendtrack.recurring.shipment'].sudo().create({
+                'partner_id': customer.id,
+                'company_partner_id': company_partner.id,
+                'sender_id': sender.id,
+                'receiver_id': receiver.id,
+                'delivery_address': delivery_address,
+                'weight': weight,
+                'notes': notes,
+                'product_id': product.id,
+                'price_unit': price_unit,
+                'quantity': quantity,
+                'confirm_sale': bool(confirm_sale),
+                'recurrence_type': recurrence_type,
+                'interval_count': max(1, interval_count),
+                'interval_unit': interval_unit,
+                'weekdays': ','.join(weekdays_clean) if weekdays_clean else False,
+                'time_slot': time_slot,
+                'start_date': start_date,
+                'end_date': end_date,
+                'max_occurrences': max_occurrences,
+                'state': 'pending_approval',
+                'next_run_date': False,
+            })
+
+            result = self._serialize_plan_for_caller(plan, caller_partner_ids, include_shipments=True)
+            return request.make_json_response(result, status=201)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/recurring/me', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_my_recurring_shipments(self, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        partner_id = int(token_data.get('partner_id'))
+
+        partner = request.env['res.partner'].sudo().browse(partner_id)
+        partner_ids = self._get_company_partner_ids(partner)
+
+        try:
+            plans = request.env['sendtrack.recurring.shipment'].sudo().search([
+                '|', '|', '|',
+                ('partner_id', 'in', partner_ids),
+                ('company_partner_id', 'in', partner_ids),
+                ('sender_id', 'in', partner_ids),
+                ('receiver_id', 'in', partner_ids),
+            ], order='create_date desc')
+            result = [self._serialize_plan_for_caller(p, partner_ids) for p in plans]
+            return request.make_json_response(result, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/recurring/<int:recurring_id>', type='http', auth='public', methods=['GET', 'PUT', 'DELETE'], csrf=False)
+    @jwt_required
+    def manage_recurring_shipment(self, recurring_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        plan = request.env['sendtrack.recurring.shipment'].sudo().browse(recurring_id)
+        if not plan.exists():
+            return request.make_json_response({'error': 'Recurring shipment plan not found'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        partner = request.env['res.partner'].sudo().browse(partner_id)
+        allowed_ids = self._get_company_partner_ids(partner)
+        is_admin = user.has_group('base.group_system')
+
+        is_linked = (
+            plan.partner_id.id in allowed_ids
+            or (plan.company_partner_id and plan.company_partner_id.id in allowed_ids)
+            or plan.sender_id.id in allowed_ids
+            or plan.receiver_id.id in allowed_ids
+        )
+        if not is_admin and not is_linked:
+            return request.make_json_response({'error': 'Forbidden'}, status=403)
+
+        if request.httprequest.method == 'GET':
+            return request.make_json_response(
+                self._serialize_plan_for_caller(plan, allowed_ids, include_shipments=True),
+                status=200
+            )
+
+        if request.httprequest.method == 'DELETE':
+            plan.write({'state': 'cancelled', 'next_run_date': False})
+            return request.make_json_response(self._serialize_plan_for_caller(plan, allowed_ids), status=200)
+
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        vals = {}
+        if 'state' in payload and payload['state'] in ('active', 'paused', 'cancelled'):
+            if plan.state == 'pending_approval' and payload['state'] == 'active':
+                return request.make_json_response({
+                    'error': 'El plan debe ser confirmado primero por la empresa receptora'
+                }, status=400)
+            vals['state'] = payload['state']
+            if payload['state'] == 'cancelled':
+                vals['next_run_date'] = False
+            elif payload['state'] == 'active' and not plan.next_run_date:
+                vals['next_run_date'] = plan._compute_initial_run_date()
+
+        if 'delivery_address' in payload and payload['delivery_address']:
+            vals['delivery_address'] = payload['delivery_address']
+        if 'notes' in payload:
+            vals['notes'] = payload['notes']
+        if 'weight' in payload:
+            vals['weight'] = float(payload['weight'])
+        if 'time_slot' in payload and payload['time_slot'] in ('morning', 'afternoon'):
+            vals['time_slot'] = payload['time_slot']
+        if 'interval_count' in payload:
+            vals['interval_count'] = max(1, int(payload['interval_count']))
+        if 'interval_unit' in payload and payload['interval_unit'] in ('days', 'weeks', 'months'):
+            vals['interval_unit'] = payload['interval_unit']
+        if 'weekdays' in payload:
+            w_raw = payload['weekdays']
+            if isinstance(w_raw, list):
+                w_clean = [w.lower().strip() for w in w_raw if str(w).lower().strip() in WEEKDAY_MAP]
+                vals['weekdays'] = ','.join(w_clean) if w_clean else False
+
+        try:
+            if vals:
+                plan.write(vals)
+            return request.make_json_response(
+                self._serialize_plan_for_caller(plan, allowed_ids, include_shipments=True),
+                status=200
+            )
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/recurring/<int:recurring_id>/accept', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def accept_recurring_shipment(self, recurring_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        plan = request.env['sendtrack.recurring.shipment'].sudo().browse(recurring_id)
+        if not plan.exists():
+            return request.make_json_response({'error': 'Recurring shipment plan not found'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        partner = request.env['res.partner'].sudo().browse(partner_id)
+        allowed_ids = self._get_company_partner_ids(partner)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and plan.receiver_id.id not in allowed_ids:
+            return request.make_json_response({
+                'error': 'Solo la empresa receptora puede confirmar este plan recurrente'
+            }, status=403)
+
+        if plan.state != 'pending_approval':
+            return request.make_json_response({
+                'error': f'El plan no está pendiente de confirmación (estado actual: {plan.state})'
+            }, status=400)
+
+        try:
+            today = fields.Date.context_today(plan)
+            initial_run = plan._compute_initial_run_date()
+            plan.write({
+                'state': 'active',
+                'next_run_date': initial_run,
+            })
+
+            first_shipment = None
+            if initial_run <= today:
+                first_shipment = plan.generate_shipment_instance(run_date=today)
+
+            result = self._serialize_plan_for_caller(plan, allowed_ids, include_shipments=True)
+            if first_shipment:
+                result['first_shipment'] = first_shipment.to_dict()
+            return request.make_json_response(result, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/recurring/<int:recurring_id>/reject', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def reject_recurring_shipment(self, recurring_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        plan = request.env['sendtrack.recurring.shipment'].sudo().browse(recurring_id)
+        if not plan.exists():
+            return request.make_json_response({'error': 'Recurring shipment plan not found'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        partner = request.env['res.partner'].sudo().browse(partner_id)
+        allowed_ids = self._get_company_partner_ids(partner)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and plan.receiver_id.id not in allowed_ids:
+            return request.make_json_response({
+                'error': 'Solo la empresa receptora puede rechazar este plan recurrente'
+            }, status=403)
+
+        if plan.state != 'pending_approval':
+            return request.make_json_response({
+                'error': f'El plan no está pendiente de confirmación (estado actual: {plan.state})'
+            }, status=400)
+
+        try:
+            plan.write({
+                'state': 'rejected',
+                'next_run_date': False,
+            })
+            return request.make_json_response(
+                self._serialize_plan_for_caller(plan, allowed_ids),
+                status=200
+            )
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/recurring/<int:recurring_id>/trigger', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def trigger_recurring_shipment_now(self, recurring_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        plan = request.env['sendtrack.recurring.shipment'].sudo().browse(recurring_id)
+        if not plan.exists():
+            return request.make_json_response({'error': 'Recurring shipment plan not found'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        partner = request.env['res.partner'].sudo().browse(partner_id)
+        allowed_ids = self._get_company_partner_ids(partner)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and plan.partner_id.id not in allowed_ids and (
+            not plan.company_partner_id or plan.company_partner_id.id not in allowed_ids
+        ):
+            return request.make_json_response({'error': 'Forbidden'}, status=403)
+
+        if plan.state in ('pending_approval', 'rejected', 'cancelled', 'completed'):
+            return request.make_json_response({'error': f'Cannot trigger a {plan.state} plan'}, status=400)
+
+        try:
+            shipment = plan.generate_shipment_instance()
+            return request.make_json_response({
+                'message': 'Envío recurrente generado manualmente',
+                'plan': self._serialize_plan_for_caller(plan, allowed_ids),
+                'shipment': shipment.to_dict(),
+            }, status=201)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+========================================
+ARCHIVO: ./sendtrack_api/controllers/shipment.py
+========================================
+import json
+import base64
+from odoo import http
+from odoo.http import request
+from .jwt_auth import jwt_required, validate_token
+
+class ShipmentApiController(http.Controller):
+
+    @http.route('/api/shipments', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def create_shipment(self, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        sender_id = payload.get('sender_id')
+        delivery_address = payload.get('delivery_address')
+        weight = payload.get('weight', 1.0)
+        notes = payload.get('notes', '')
+        product_id = payload.get('product_id')
+        price_unit = payload.get('price_unit')
+        quantity = payload.get('quantity', 1)
+
+        if not product_id or price_unit is None:
+            return request.make_json_response({'error': 'Fields product_id and price_unit are required'}, status=400)
+
+        try:
+            quantity = float(quantity)
+            price_unit = float(price_unit)
+            weight = float(weight)
+        except (ValueError, TypeError):
+            return request.make_json_response({'error': 'Fields quantity, price_unit and weight must be numbers'}, status=400)
+
+        if quantity <= 0:
+            return request.make_json_response({'error': 'Quantity must be greater than zero'}, status=400)
+
+        if price_unit < 0:
+            return request.make_json_response({'error': 'Price unit cannot be negative'}, status=400)
+
+        partner_model = request.env['res.partner'].sudo()
+
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        customer_partner_id = token_data.get('partner_id')
+
+        customer = partner_model.browse(int(customer_partner_id))
+        if not customer.exists():
+            return request.make_json_response({'error': 'Customer partner from token not found'}, status=404)
+
+        company_partner = customer.commercial_partner_id if customer.commercial_partner_id.is_company else customer
+
+        if not delivery_address:
+            delivery_address = company_partner.street or customer.street
+            if not delivery_address:
+                return request.make_json_response({'error': 'Field delivery_address is required or must be set in your user profile'}, status=400)
+
+        product = request.env['product.product'].sudo().browse(int(product_id))
+        if not product.exists():
+            return request.make_json_response({'error': 'Product not found'}, status=404)
+
+        # Soporte B2B: si se envía receiver_name o receiver_id, la empresa es remitente
+        receiver_name = (payload.get('receiver_name') or '').strip()
+        receiver_id = payload.get('receiver_id')
+        if receiver_name or receiver_id:
+            sender = company_partner
+            sender_id = sender.id
+            if receiver_id:
+                receiver = partner_model.browse(int(receiver_id))
+                if not receiver.exists():
+                    return request.make_json_response({'error': 'Receiver partner not found'}, status=404)
+            else:
+                receiver_email = (payload.get('receiver_email') or '').strip()
+                receiver_phone = (payload.get('receiver_phone') or '').strip()
+                domain = [('email', '=ilike', receiver_email)] if receiver_email else [('name', '=ilike', receiver_name)]
+                receiver = partner_model.search(domain, limit=1)
+                if not receiver:
+                    receiver = partner_model.create({
+                        'name': receiver_name,
+                        'email': receiver_email or False,
+                        'phone': receiver_phone or False,
+                        'street': delivery_address,
+                        'is_company': False,
+                    })
+        else:
+            receiver = customer
+            if sender_id:
+                sender = partner_model.browse(int(sender_id))
+                if not sender.exists():
+                    return request.make_json_response({'error': 'Sender partner not found'}, status=404)
+            else:
+                company = request.env['res.company'].sudo().search([], order='id asc', limit=1)
+                sender = company.partner_id if company and company.partner_id else partner_model.search([], limit=1)
+                sender_id = sender.id
+
+        try:
+            shipment = request.env['sendtrack.shipment'].sudo().create({
+                'sender_id': int(sender_id),
+                'receiver_id': int(receiver.id),
+                'delivery_address': delivery_address,
+                'weight': weight,
+                'notes': notes,
+                'status': 'draft'
+            })
+
+            order = request.env['sale.order'].sudo().create({
+                'partner_id': company_partner.id,
+                'order_line': [(0, 0, {
+                    'product_id': product.id,
+                    'product_uom_qty': quantity,
+                    'price_unit': price_unit,
+                })],
+            })
+            if payload.get('confirm_sale', True):
+                order.action_confirm()
+            shipment.write({'sale_order_id': order.id})
+
+            result = shipment.to_dict()
+            result['sale_order_name'] = order.name
+            result['sale_state'] = order.state
+            result['amount_total'] = order.amount_total
+            result['product_id'] = product.id
+            result['product_name'] = product.name
+            result['quantity'] = quantity
+            result['price_unit'] = price_unit
+
+            return request.make_json_response(result, status=201)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/me', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_my_shipments(self, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        partner_id = int(token_data.get('partner_id'))
+        status = kwargs.get('status')
+        try:
+            partner = request.env['res.partner'].sudo().browse(partner_id)
+            commercial = partner.commercial_partner_id or partner
+            if commercial.is_company:
+                partner_ids = request.env['res.partner'].sudo().search([
+                    '|', ('id', '=', commercial.id), ('parent_id', '=', commercial.id)
+                ]).ids
+            else:
+                partner_ids = [partner_id]
+
+            domain = ['|', ('receiver_id', 'in', partner_ids), ('sender_id', 'in', partner_ids)]
+            if status:
+                domain.append(('status', '=', status))
+            shipments = request.env['sendtrack.shipment'].sudo().search(domain, order='create_date desc')
+            result = [s.to_dict() for s in shipments]
+            return request.make_json_response(result, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+        
+    @http.route('/api/shipments/person/<int:partner_id>', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_shipments_by_person(self, partner_id, **kwargs):
+        partner = request.env['res.partner'].sudo().browse(int(partner_id))
+        if not partner.exists():
+            return request.make_json_response({'error': 'Partner not found'}, status=404)
+
+        role = kwargs.get('role', 'all')
+        if role == 'sender':
+            domain = [('sender_id', '=', partner_id)]
+        elif role == 'receiver':
+            domain = [('receiver_id', '=', partner_id)]
+        else:
+            domain = ['|', ('sender_id', '=', partner_id), ('receiver_id', '=', partner_id)]
+
+        try:
+            shipments = request.env['sendtrack.shipment'].sudo().search(domain)
+            result = [s.to_dict() for s in shipments]
+            return request.make_json_response(result, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/track/<string:tracking_code>', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def track_shipment(self, tracking_code, **kwargs):
+        shipment = request.env['sendtrack.shipment'].sudo().search([('tracking_code', '=', tracking_code)], limit=1)
+        if not shipment:
+            return request.make_json_response({'error': 'Shipment not found with given tracking code'}, status=404)
+
+        return request.make_json_response(shipment.to_dict(), status=200)
+
+    @http.route('/api/shipments/<int:shipment_id>', type='http', auth='public', methods=['PUT'], csrf=False)
+    @jwt_required
+    def update_shipment(self, shipment_id, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        shipment = request.env['sendtrack.shipment'].sudo().browse(shipment_id)
+        if not shipment.exists():
+            return request.make_json_response({'error': 'Shipment not found'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and shipment.sender_id.id != user_partner_id and shipment.receiver_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to update this shipment'}, status=403)
+
+        if shipment.status != 'draft':
+            return request.make_json_response({'error': 'Shipment can only be updated while in draft status'}, status=400)
+
+        vals = {}
+        if 'delivery_address' in payload and payload['delivery_address']:
+            vals['delivery_address'] = payload['delivery_address']
+        if 'notes' in payload:
+            vals['notes'] = payload['notes']
+        if 'weight' in payload:
+            try:
+                vals['weight'] = float(payload['weight'])
+            except (ValueError, TypeError):
+                return request.make_json_response({'error': 'Weight must be a number'}, status=400)
+
+        try:
+            if vals:
+                shipment.write(vals)
+            return request.make_json_response(shipment.to_dict(), status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/<int:shipment_id>/sale', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_shipment_sale(self, shipment_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        shipment = request.env['sendtrack.shipment'].sudo().browse(shipment_id)
+        if not shipment.exists():
+            return request.make_json_response({'error': 'Shipment not found'}, status=404)
+
+        if not shipment.sale_order_id:
+            return request.make_json_response({'error': 'No quotation or sale order associated with this shipment'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and shipment.sender_id.id != user_partner_id and shipment.receiver_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to view this quotation'}, status=403)
+
+        order = shipment.sale_order_id
+        line = order.order_line[0] if order.order_line else None
+
+        result = {
+            'sale_order_id': order.id,
+            'sale_order_name': order.name,
+            'state': order.state,
+            'partner_id': order.partner_id.id,
+            'partner_name': order.partner_id.name,
+            'amount_untaxed': order.amount_untaxed,
+            'amount_tax': order.amount_tax,
+            'amount_total': order.amount_total,
+            'shipment_id': shipment.id,
+            'shipment_name': shipment.name,
+            'shipment_tracking_code': shipment.tracking_code,
+            'product_id': line.product_id.id if line else None,
+            'product_name': line.product_id.name if line else '',
+            'quantity': line.product_uom_qty if line else 0.0,
+            'price_unit': line.price_unit if line else 0.0,
+            'date_order': str(order.date_order) if order.date_order else ''
+        }
+        return request.make_json_response(result, status=200)
+
+    @http.route('/api/shipments/<int:shipment_id>/sale/confirm', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def confirm_shipment_sale(self, shipment_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        shipment = request.env['sendtrack.shipment'].sudo().browse(shipment_id)
+        if not shipment.exists():
+            return request.make_json_response({'error': 'Shipment not found'}, status=404)
+
+        if not shipment.sale_order_id:
+            return request.make_json_response({'error': 'No quotation or sale order associated with this shipment'}, status=404)
+
+        order = shipment.sale_order_id
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and shipment.sender_id.id != user_partner_id and shipment.receiver_id.id != user_partner_id and order.partner_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to confirm this quotation'}, status=403)
+
+        if order.state in ['sale', 'done']:
+            return request.make_json_response({
+                'message': 'Quotation is already confirmed',
+                'sale_order_id': order.id,
+                'sale_order_name': order.name,
+                'state': order.state,
+                'amount_total': order.amount_total
+            }, status=200)
+
+        if order.state == 'cancel':
+            return request.make_json_response({'error': 'Cancelled quotation cannot be confirmed'}, status=400)
+
+        try:
+            order.action_confirm()
+            return request.make_json_response({
+                'message': 'Quotation confirmed successfully',
+                'sale_order_id': order.id,
+                'sale_order_name': order.name,
+                'state': order.state,
+                'partner_id': order.partner_id.id,
+                'partner_name': order.partner_id.name,
+                'amount_total': order.amount_total
+            }, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/<int:shipment_id>/invoice', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def create_shipment_invoice(self, shipment_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        shipment = request.env['sendtrack.shipment'].sudo().browse(shipment_id)
+        if not shipment.exists():
+            return request.make_json_response({'error': 'Shipment not found'}, status=404)
+
+        if not shipment.sale_order_id:
+            return request.make_json_response({'error': 'No quotation or sale order associated with this shipment'}, status=404)
+
+        order = shipment.sale_order_id
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and shipment.sender_id.id != user_partner_id and shipment.receiver_id.id != user_partner_id and order.partner_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to invoice this shipment'}, status=403)
+
+        if order.state == 'draft':
+            return request.make_json_response({'error': 'Quotation must be confirmed before creating an invoice. Please confirm it first.'}, status=400)
+
+        if order.state == 'cancel':
+            return request.make_json_response({'error': 'Cannot create invoice for a cancelled order'}, status=400)
+
+        existing_invoices = order.invoice_ids.filtered(lambda inv: inv.state != 'cancel')
+        if existing_invoices:
+            inv = existing_invoices[0]
+            return request.make_json_response({
+                'error': 'An invoice already exists for this shipment',
+                'invoice_id': inv.id,
+                'invoice_name': inv.name if (inv.name and inv.name != '/') else 'Draft',
+                'state': inv.state,
+                'amount_total': inv.amount_total
+            }, status=409)
+
+        try:
+            invoices = order.sudo()._create_invoices()
+            if not invoices:
+                return request.make_json_response({'error': 'No invoice lines could be generated for this order'}, status=400)
+
+            inv = invoices[0]
+            return request.make_json_response({
+                'message': 'Draft invoice created successfully',
+                'invoice_id': inv.id,
+                'invoice_name': inv.name if (inv.name and inv.name != '/') else 'Draft',
+                'state': inv.state,
+                'payment_state': inv.payment_state or 'not_paid',
+                'invoice_date': str(inv.invoice_date) if inv.invoice_date else '',
+                'partner_id': inv.partner_id.id,
+                'partner_name': inv.partner_id.name,
+                'amount_untaxed': inv.amount_untaxed,
+                'amount_tax': inv.amount_tax,
+                'amount_total': inv.amount_total,
+                'currency': inv.currency_id.name if inv.currency_id else '',
+                'shipment_id': shipment.id,
+                'sale_order_id': order.id
+            }, status=201)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/<int:shipment_id>/invoice/post', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def post_shipment_invoice(self, shipment_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        shipment = request.env['sendtrack.shipment'].sudo().browse(shipment_id)
+        if not shipment.exists():
+            return request.make_json_response({'error': 'Shipment not found'}, status=404)
+
+        if not shipment.sale_order_id:
+            return request.make_json_response({'error': 'No quotation or sale order associated with this shipment'}, status=404)
+
+        order = shipment.sale_order_id
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and shipment.sender_id.id != user_partner_id and shipment.receiver_id.id != user_partner_id and order.partner_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to post this invoice'}, status=403)
+
+        draft_invoices = order.invoice_ids.filtered(lambda inv: inv.state == 'draft')
+        if not draft_invoices:
+            posted_invoices = order.invoice_ids.filtered(lambda inv: inv.state == 'posted')
+            if posted_invoices:
+                inv = posted_invoices[0]
+                return request.make_json_response({
+                    'message': 'Invoice is already posted',
+                    'invoice_id': inv.id,
+                    'invoice_name': inv.name,
+                    'state': inv.state,
+                    'amount_total': inv.amount_total
+                }, status=200)
+            return request.make_json_response({'error': 'No draft invoice found for this shipment. Please generate the invoice first.'}, status=404)
+
+        inv = draft_invoices[0]
+        try:
+            inv.action_post()
+            return request.make_json_response({
+                'message': 'Invoice posted successfully',
+                'invoice_id': inv.id,
+                'invoice_name': inv.name,
+                'state': inv.state,
+                'payment_state': inv.payment_state or 'not_paid',
+                'invoice_date': str(inv.invoice_date) if inv.invoice_date else '',
+                'partner_id': inv.partner_id.id,
+                'partner_name': inv.partner_id.name,
+                'amount_untaxed': inv.amount_untaxed,
+                'amount_tax': inv.amount_tax,
+                'amount_total': inv.amount_total,
+                'currency': inv.currency_id.name if inv.currency_id else '',
+                'shipment_id': shipment.id,
+                'sale_order_id': order.id
+            }, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/shipments/<int:shipment_id>/invoice', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_shipment_invoice(self, shipment_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        shipment = request.env['sendtrack.shipment'].sudo().browse(shipment_id)
+        if not shipment.exists():
+            return request.make_json_response({'error': 'Shipment not found'}, status=404)
+
+        if not shipment.sale_order_id:
+            return request.make_json_response({'error': 'No quotation or sale order associated with this shipment'}, status=404)
+
+        order = shipment.sale_order_id
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and shipment.sender_id.id != user_partner_id and shipment.receiver_id.id != user_partner_id and order.partner_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to view this invoice'}, status=403)
+
+        invoices = order.invoice_ids.filtered(lambda inv: inv.state != 'cancel')
+        if not invoices:
+            return request.make_json_response({'error': 'No invoice found for this shipment'}, status=404)
+
+        inv = invoices[0]
+
+        pdf_base64 = None
+        try:
+            pdf_bytes, _ = request.env['ir.actions.report'].sudo()._render_qweb_pdf(
+                'account.report_invoice_with_payments', [inv.id]
+            )
+            if pdf_bytes:
+                pdf_base64 = base64.b64encode(pdf_bytes).decode('utf-8')
+        except Exception:
+            try:
+                pdf_bytes, _ = request.env['ir.actions.report'].sudo()._render_qweb_pdf(
+                    'account.report_invoice', [inv.id]
+                )
+                if pdf_bytes:
+                    pdf_base64 = base64.b64encode(pdf_bytes).decode('utf-8')
+            except Exception:
+                pdf_base64 = None
+
+        return request.make_json_response({
+            'invoice_id': inv.id,
+            'invoice_name': inv.name if (inv.name and inv.name != '/') else 'Draft',
+            'state': inv.state,
+            'payment_state': inv.payment_state or 'not_paid',
+            'invoice_date': str(inv.invoice_date) if inv.invoice_date else '',
+            'partner_id': inv.partner_id.id,
+            'partner_name': inv.partner_id.name,
+            'amount_untaxed': inv.amount_untaxed,
+            'amount_tax': inv.amount_tax,
+            'amount_total': inv.amount_total,
+            'currency': inv.currency_id.name if inv.currency_id else '',
+            'shipment_id': shipment.id,
+            'sale_order_id': order.id,
+            'pdf_base64': pdf_base64
+        }, status=200)
+
+    @http.route('/api/shipments/<int:shipment_id>/invoice/pdf', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def download_shipment_invoice_pdf(self, shipment_id, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        shipment = request.env['sendtrack.shipment'].sudo().browse(shipment_id)
+        if not shipment.exists():
+            return request.make_json_response({'error': 'Shipment not found'}, status=404)
+
+        if not shipment.sale_order_id:
+            return request.make_json_response({'error': 'No quotation or sale order associated with this shipment'}, status=404)
+
+        order = shipment.sale_order_id
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and shipment.sender_id.id != user_partner_id and shipment.receiver_id.id != user_partner_id and order.partner_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to view this invoice'}, status=403)
+
+        invoices = order.invoice_ids.filtered(lambda inv: inv.state != 'cancel')
+        if not invoices:
+            return request.make_json_response({'error': 'No invoice found for this shipment'}, status=404)
+
+        inv = invoices[0]
+        pdf_bytes = None
+        try:
+            pdf_bytes, _ = request.env['ir.actions.report'].sudo()._render_qweb_pdf(
+                'account.report_invoice_with_payments', [inv.id]
+            )
+        except Exception:
+            try:
+                pdf_bytes, _ = request.env['ir.actions.report'].sudo()._render_qweb_pdf(
+                    'account.report_invoice', [inv.id]
+                )
+            except Exception:
+                pdf_bytes = None
+
+        if not pdf_bytes:
+            return request.make_json_response({'error': 'Could not render invoice PDF from Odoo'}, status=500)
+
+        clean_name = (inv.name or f'inv_{inv.id}').replace('/', '_')
+        return request.make_response(
+            pdf_bytes,
+            headers=[
+                ('Content-Type', 'application/pdf'),
+                ('Content-Disposition', f'attachment; filename="factura_{clean_name}.pdf"'),
+            ]
+        )
+
+
+========================================
+ARCHIVO: ./sendtrack_api/controllers/ticket.py
+========================================
+import json
+from odoo import http
+from odoo.http import request
+from .jwt_auth import jwt_required, validate_token
+
+class TicketApiController(http.Controller):
+
+    @http.route('/api/tickets', type='http', auth='public', methods=['POST'], csrf=False)
+    @jwt_required
+    def create_ticket(self, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        title = payload.get('title')
+        description = payload.get('description')
+        partner_id = payload.get('partner_id')
+        shipment_id = payload.get('shipment_id')
+        tracking_code = payload.get('tracking_code')
+        priority = payload.get('priority', 'medium')
+
+        if not title or not description or not partner_id:
+            return request.make_json_response({'error': 'Fields title, description and partner_id are required'}, status=400)
+
+        partner = request.env['res.partner'].sudo().browse(int(partner_id))
+        if not partner.exists():
+            return request.make_json_response({'error': 'Partner not found'}, status=404)
+
+        target_shipment_id = False
+        if shipment_id:
+            shipment = request.env['sendtrack.shipment'].sudo().browse(int(shipment_id))
+            if shipment.exists():
+                target_shipment_id = shipment.id
+        elif tracking_code:
+            shipment = request.env['sendtrack.shipment'].sudo().search([('tracking_code', '=', tracking_code)], limit=1)
+            if shipment:
+                target_shipment_id = shipment.id
+
+        try:
+            ticket = request.env['sendtrack.ticket'].sudo().create({
+                'title': title,
+                'description': description,
+                'partner_id': int(partner_id),
+                'shipment_id': target_shipment_id,
+                'priority': priority if priority in ['low', 'medium', 'high'] else 'medium',
+                'status': 'open'
+            })
+            return request.make_json_response(ticket.to_dict(), status=201)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/tickets/person/<int:partner_id>', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_tickets_by_person(self, partner_id, **kwargs):
+        partner = request.env['res.partner'].sudo().browse(int(partner_id))
+        if not partner.exists():
+            return request.make_json_response({'error': 'Partner not found'}, status=404)
+
+        try:
+            tickets = request.env['sendtrack.ticket'].sudo().search([('partner_id', '=', int(partner_id))])
+            result = [t.to_dict() for t in tickets]
+            return request.make_json_response(result, status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+    @http.route('/api/tickets/<int:ticket_id>', type='http', auth='public', methods=['PUT'], csrf=False)
+    @jwt_required
+    def update_ticket(self, ticket_id, **kwargs):
+        try:
+            payload = json.loads(request.httprequest.data.decode('utf-8'))
+        except Exception:
+            payload = kwargs
+
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        user_partner_id = int(token_data.get('partner_id'))
+        user_id = int(token_data.get('user_id'))
+
+        ticket = request.env['sendtrack.ticket'].sudo().browse(ticket_id)
+        if not ticket.exists():
+            return request.make_json_response({'error': 'Ticket not found'}, status=404)
+
+        user = request.env['res.users'].sudo().browse(user_id)
+        is_admin = user.has_group('base.group_system')
+
+        if not is_admin and ticket.partner_id.id != user_partner_id:
+            return request.make_json_response({'error': 'Forbidden: You are not authorized to update this ticket'}, status=403)
+
+        vals = {}
+        if 'title' in payload and payload['title']:
+            vals['title'] = payload['title']
+        if 'description' in payload and payload['description']:
+            vals['description'] = payload['description']
+        if 'priority' in payload:
+            if payload['priority'] in ['low', 'medium', 'high']:
+                vals['priority'] = payload['priority']
+            else:
+                return request.make_json_response({'error': 'Invalid priority. Must be low, medium or high'}, status=400)
+        if 'status' in payload:
+            if payload['status'] in ['open', 'in_progress', 'resolved', 'closed']:
+                vals['status'] = payload['status']
+            else:
+                return request.make_json_response({'error': 'Invalid status. Must be open, in_progress, resolved or closed'}, status=400)
+
+        try:
+            if vals:
+                ticket.write(vals)
+            return request.make_json_response(ticket.to_dict(), status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
+
+========================================
+ARCHIVO: ./sendtrack_api/controllers/__init__.py
+========================================
+from . import jwt_auth
+from . import auth
+from . import shipment
+from . import recurring_shipment
+from . import ticket
+from . import invoice
+from . import docs
+
+========================================
+ARCHIVO: ./sendtrack_api/data/ir_cron_data.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="ir_cron_process_recurring_shipments" model="ir.cron">
+            <field name="name">SendTrack: Generar Envíos Recurrentes</field>
+            <field name="model_id" ref="model_sendtrack_recurring_shipment"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_process_recurring_shipments()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="active" eval="True"/>
+        </record>
+    </data>
+</odoo>
+
+========================================
+ARCHIVO: ./sendtrack_api/models/recurring_shipment.py
+========================================
+import uuid
+from datetime import timedelta
+from dateutil.relativedelta import relativedelta
+from odoo import models, fields, api
+
+
+WEEKDAY_MAP = {
+    'mon': 0,
+    'tue': 1,
+    'wed': 2,
+    'thu': 3,
+    'fri': 4,
+    'sat': 5,
+    'sun': 6,
+}
+
+
+class SendTrackRecurringShipment(models.Model):
+    _name = 'sendtrack.recurring.shipment'
+    _description = 'Recurring Shipment Plan'
+    _order = 'create_date desc'
+
+    name = fields.Char(
+        string='Reference',
+        required=True,
+        copy=False,
+        readonly=True,
+        default=lambda self: 'REC-' + uuid.uuid4().hex[:8].upper()
+    )
+    partner_id = fields.Many2one('res.partner', string='Created By Contact', required=True, ondelete='restrict')
+    company_partner_id = fields.Many2one('res.partner', string='Company Partner', ondelete='restrict')
+    sender_id = fields.Many2one('res.partner', string='Sender', required=True, ondelete='restrict')
+    receiver_id = fields.Many2one('res.partner', string='Receiver', required=True, ondelete='restrict')
+    delivery_address = fields.Text(string='Delivery Address', required=True)
+    weight = fields.Float(string='Weight (kg)', default=1.0)
+    notes = fields.Text(string='Notes')
+
+    product_id = fields.Many2one('product.product', string='Service Product', required=True, ondelete='restrict')
+    price_unit = fields.Float(string='Unit Price', required=True, default=0.0)
+    quantity = fields.Float(string='Quantity', default=1.0)
+    confirm_sale = fields.Boolean(string='Auto-Confirm Sale Order', default=True)
+
+    recurrence_type = fields.Selection([
+        ('interval', 'Cada X días / semanas / meses'),
+        ('weekly_days', 'Días específicos de la semana'),
+    ], string='Recurrence Type', default='interval', required=True)
+    interval_count = fields.Integer(string='Repeat Every', default=1, required=True)
+    interval_unit = fields.Selection([
+        ('days', 'Días'),
+        ('weeks', 'Semanas'),
+        ('months', 'Meses'),
+    ], string='Interval Unit', default='weeks', required=True)
+    weekdays = fields.Char(
+        string='Weekdays (comma separated)',
+        help='Comma-separated codes: mon,tue,wed,thu,fri,sat,sun'
+    )
+    time_slot = fields.Selection([
+        ('morning', 'Mañana'),
+        ('afternoon', 'Tarde'),
+    ], string='Franja horaria', default='morning', required=True)
+
+    start_date = fields.Date(string='Start Date', default=fields.Date.context_today, required=True)
+    end_date = fields.Date(string='End Date')
+    max_occurrences = fields.Integer(string='Max Occurrences (0 = unlimited)', default=0)
+    occurrences_created = fields.Integer(string='Shipments Generated', default=0, readonly=True)
+
+    next_run_date = fields.Date(string='Next Run Date')
+    last_run_date = fields.Date(string='Last Run Date', readonly=True)
+
+    state = fields.Selection([
+        ('pending_approval', 'Pendiente de confirmación'),
+        ('active', 'Active'),
+        ('paused', 'Paused'),
+        ('completed', 'Completed'),
+        ('cancelled', 'Cancelled'),
+        ('rejected', 'Rejected'),
+    ], string='Status', default='pending_approval', required=True)
+
+    shipment_ids = fields.One2many('sendtrack.shipment', 'recurring_id', string='Generated Shipments')
+    shipment_count = fields.Integer(string='Generated Count', compute='_compute_shipment_count')
+
+    @api.depends('shipment_ids')
+    def _compute_shipment_count(self):
+        for rec in self:
+            rec.shipment_count = len(rec.shipment_ids)
+
+    def _get_parsed_weekdays(self):
+        self.ensure_one()
+        if not self.weekdays:
+            return []
+        result = []
+        for token in self.weekdays.lower().split(','):
+            code = token.strip()
+            if code in WEEKDAY_MAP and WEEKDAY_MAP[code] not in result:
+                result.append(WEEKDAY_MAP[code])
+        return sorted(result)
+
+    def _compute_next_date_after(self, base_date):
+        self.ensure_one()
+        if self.recurrence_type == 'weekly_days':
+            target_days = self._get_parsed_weekdays()
+            if not target_days:
+                return base_date + timedelta(days=7)
+            for offset in range(1, 8):
+                candidate = base_date + timedelta(days=offset)
+                if candidate.weekday() in target_days:
+                    return candidate
+            return base_date + timedelta(days=7)
+
+        count = max(1, self.interval_count or 1)
+        if self.interval_unit == 'days':
+            return base_date + timedelta(days=count)
+        elif self.interval_unit == 'months':
+            return base_date + relativedelta(months=count)
+        else:
+            return base_date + timedelta(weeks=count)
+
+    def _compute_initial_run_date(self):
+        self.ensure_one()
+        start = self.start_date or fields.Date.context_today(self)
+        if self.recurrence_type == 'weekly_days':
+            target_days = self._get_parsed_weekdays()
+            if target_days and start.weekday() not in target_days:
+                for offset in range(1, 8):
+                    candidate = start + timedelta(days=offset)
+                    if candidate.weekday() in target_days:
+                        return candidate
+        return start
+
+    def generate_shipment_instance(self, run_date=None):
+        self.ensure_one()
+        today = run_date or fields.Date.context_today(self)
+
+        shipment = self.env['sendtrack.shipment'].sudo().create({
+            'sender_id': self.sender_id.id,
+            'receiver_id': self.receiver_id.id,
+            'delivery_address': self.delivery_address,
+            'weight': self.weight,
+            'time_slot': self.time_slot,
+            'notes': self.notes or f'Envío recurrente ({self.name})',
+            'status': 'draft',
+            'recurring_id': self.id,
+        })
+
+        billing_partner = self.company_partner_id or self.partner_id
+        order = self.env['sale.order'].sudo().create({
+            'partner_id': billing_partner.id,
+            'order_line': [(0, 0, {
+                'product_id': self.product_id.id,
+                'product_uom_qty': self.quantity,
+                'price_unit': self.price_unit,
+            })],
+        })
+        if self.confirm_sale:
+            order.action_confirm()
+        shipment.write({'sale_order_id': order.id})
+
+        new_count = self.occurrences_created + 1
+        next_date = self._compute_next_date_after(today)
+
+        vals = {
+            'occurrences_created': new_count,
+            'last_run_date': today,
+            'next_run_date': next_date,
+        }
+        if (self.max_occurrences and self.max_occurrences > 0 and new_count >= self.max_occurrences) or \
+           (self.end_date and next_date > self.end_date):
+            vals['state'] = 'completed'
+            vals['next_run_date'] = False
+
+        self.write(vals)
+        return shipment
+
+    def action_trigger_now(self):
+        for rec in self:
+            if rec.state in ('active', 'paused'):
+                rec.generate_shipment_instance()
+
+    @api.model
+    def _cron_process_recurring_shipments(self):
+        today = fields.Date.context_today(self)
+        due_plans = self.sudo().search([
+            ('state', '=', 'active'),
+            ('next_run_date', '!=', False),
+            ('next_run_date', '<=', today),
+        ])
+        for plan in due_plans:
+            if plan.end_date and plan.next_run_date > plan.end_date:
+                plan.write({'state': 'completed', 'next_run_date': False})
+                continue
+            plan.generate_shipment_instance(run_date=today)
+
+    def to_dict(self, include_shipments=False):
+        self.ensure_one()
+        data = {
+            'id': self.id,
+            'name': self.name,
+            'partner_id': self.partner_id.id,
+            'partner_name': self.partner_id.name,
+            'company_partner_id': self.company_partner_id.id if self.company_partner_id else None,
+            'company_name': self.company_partner_id.name if self.company_partner_id else '',
+            'sender_id': self.sender_id.id,
+            'sender_name': self.sender_id.name,
+            'sender_email': self.sender_id.email or '',
+            'sender_phone': self.sender_id.phone or '',
+            'receiver_id': self.receiver_id.id,
+            'receiver_name': self.receiver_id.name,
+            'receiver_email': self.receiver_id.email or '',
+            'receiver_phone': self.receiver_id.phone or '',
+            'delivery_address': self.delivery_address,
+            'weight': self.weight,
+            'notes': self.notes or '',
+            'product_id': self.product_id.id,
+            'product_name': self.product_id.name,
+            'price_unit': self.price_unit,
+            'quantity': self.quantity,
+            'confirm_sale': self.confirm_sale,
+            'recurrence_type': self.recurrence_type,
+            'interval_count': self.interval_count,
+            'interval_unit': self.interval_unit,
+            'weekdays': self._get_parsed_weekdays_codes(),
+            'time_slot': self.time_slot or 'morning',
+            'start_date': str(self.start_date) if self.start_date else '',
+            'end_date': str(self.end_date) if self.end_date else '',
+            'max_occurrences': self.max_occurrences,
+            'occurrences_created': self.occurrences_created,
+            'generated_count': self.occurrences_created,
+            'next_run_date': str(self.next_run_date) if self.next_run_date else '',
+            'last_run_date': str(self.last_run_date) if self.last_run_date else '',
+            'state': self.state,
+            'created_at': fields.Datetime.to_string(self.create_date),
+        }
+        if include_shipments:
+            data['shipments'] = [s.to_dict() for s in self.shipment_ids]
+        return data
+
+    def _get_parsed_weekdays_codes(self):
+        self.ensure_one()
+        if not self.weekdays:
+            return []
+        return [c.strip() for c in self.weekdays.lower().split(',') if c.strip() in WEEKDAY_MAP]
+
+========================================
+ARCHIVO: ./sendtrack_api/models/shipment.py
+========================================
+import uuid
+from odoo import models, fields
+
+
+class SendTrackShipment(models.Model):
+    _name = 'sendtrack.shipment'
+    _description = 'Shipment'
+    _order = 'create_date desc'
+
+    name = fields.Char(
+        string='Reference',
+        required=True,
+        copy=False,
+        readonly=True,
+        default=lambda self: 'SHP-' + uuid.uuid4().hex[:8].upper()
+    )
+    tracking_code = fields.Char(
+        string='Tracking Code',
+        required=True,
+        copy=False,
+        readonly=True,
+        default=lambda self: uuid.uuid4().hex[:12].upper()
+    )
+    sender_id = fields.Many2one('res.partner', string='Sender', required=True, ondelete='restrict')
+    receiver_id = fields.Many2one('res.partner', string='Receiver', required=True, ondelete='restrict')
+    delivery_address = fields.Text(string='Delivery Address', required=True)
+    weight = fields.Float(string='Weight (kg)', default=1.0)
+    time_slot = fields.Selection([
+        ('morning', 'Mañana'),
+        ('afternoon', 'Tarde'),
+    ], string='Franja horaria')
+    status = fields.Selection([
+        ('draft', 'Draft'),
+        ('in_transit', 'In Transit'),
+        ('delivered', 'Delivered'),
+        ('cancelled', 'Cancelled')
+    ], string='Status', default='draft', required=True)
+    notes = fields.Text(string='Notes')
+    sale_order_id = fields.Many2one('sale.order', string='Sale Order', readonly=True, ondelete='set null')
+    recurring_id = fields.Many2one('sendtrack.recurring.shipment', string='Recurring Plan', readonly=True, ondelete='set null')
+
+    def to_dict(self):
+        self.ensure_one()
+        return {
+            'id': self.id,
+            'name': self.name,
+            'tracking_code': self.tracking_code,
+            'sender_id': self.sender_id.id,
+            'sender_name': self.sender_id.name,
+            'sender_email': self.sender_id.email or '',
+            'sender_phone': self.sender_id.phone or '',
+            'receiver_id': self.receiver_id.id,
+            'receiver_name': self.receiver_id.name,
+            'receiver_email': self.receiver_id.email or '',
+            'receiver_phone': self.receiver_id.phone or '',
+            'delivery_address': self.delivery_address,
+            'weight': self.weight,
+            'time_slot': self.time_slot or '',
+            'status': self.status,
+            'notes': self.notes or '',
+            'sale_order_id': self.sale_order_id.id if self.sale_order_id else None,
+            'sale_order_name': self.sale_order_id.name if self.sale_order_id else '',
+            'recurring_id': self.recurring_id.id if self.recurring_id else None,
+            'recurring_name': self.recurring_id.name if self.recurring_id else '',
+            'created_at': fields.Datetime.to_string(self.create_date)
+        }
+
+========================================
+ARCHIVO: ./sendtrack_api/models/ticket.py
+========================================
+import uuid
+from odoo import models, fields
+
+class SendTrackTicket(models.Model):
+    _name = 'sendtrack.ticket'
+    _description = 'Support Ticket'
+    _order = 'create_date desc'
+
+    name = fields.Char(string='Ticket Number', required=True, copy=False, readonly=True, default=lambda self: 'TCK-' + uuid.uuid4().hex[:8].upper())
+    title = fields.Char(string='Title', required=True)
+    description = fields.Text(string='Description', required=True)
+    partner_id = fields.Many2one('res.partner', string='Contact', required=True, ondelete='restrict')
+    shipment_id = fields.Many2one('sendtrack.shipment', string='Shipment', ondelete='set null')
+    priority = fields.Selection([
+        ('low', 'Low'),
+        ('medium', 'Medium'),
+        ('high', 'High')
+    ], string='Priority', default='medium', required=True)
+    status = fields.Selection([
+        ('open', 'Open'),
+        ('in_progress', 'In Progress'),
+        ('resolved', 'Resolved'),
+        ('closed', 'Closed')
+    ], string='Status', default='open', required=True)
+
+    def to_dict(self):
+        self.ensure_one()
+        return {
+            'id': self.id,
+            'name': self.name,
+            'title': self.title,
+            'description': self.description,
+            'partner_id': self.partner_id.id,
+            'partner_name': self.partner_id.name,
+            'partner_email': self.partner_id.email or '',
+            'shipment_id': self.shipment_id.id if self.shipment_id else None,
+            'shipment_tracking_code': self.shipment_id.tracking_code if self.shipment_id else '',
+            'priority': self.priority,
+            'status': self.status,
+            'created_at': fields.Datetime.to_string(self.create_date)
+        }
+
+
+========================================
+ARCHIVO: ./sendtrack_api/models/__init__.py
+========================================
+from . import shipment
+from . import ticket
+from . import recurring_shipment
+
+
+========================================
+ARCHIVO: ./sendtrack_api/security/ir.model.access.csv
+========================================
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink;;;
+access_sendtrack_shipment_user,sendtrack.shipment.user,model_sendtrack_shipment,base.group_user,1,1,1,1;;;
+access_sendtrack_ticket_user,sendtrack.ticket.user,model_sendtrack_ticket,base.group_user,1,1,1,1;;;
+access_sendtrack_recurring_shipment_user,sendtrack.recurring.shipment.user,model_sendtrack_recurring_shipment,base.group_user,1,1,1,1;;;
+;;;
+;;;
+
+
+========================================
+ARCHIVO: ./sendtrack_api/views/menu_views.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_sendtrack_root" name="SendTrack" sequence="10"/>
+
+    <menuitem id="menu_sendtrack_shipments"
+              name="Shipments"
+              parent="menu_sendtrack_root"
+              action="action_sendtrack_shipment"
+              sequence="10"/>
+
+    <menuitem id="menu_sendtrack_recurring_shipments"
+              name="Recurring Shipments"
+              parent="menu_sendtrack_root"
+              action="action_sendtrack_recurring_shipment"
+              sequence="15"/>
+
+    <menuitem id="menu_sendtrack_tickets"
+              name="Tickets"
+              parent="menu_sendtrack_root"
+              action="action_sendtrack_ticket"
+              sequence="20"/>
+</odoo>
+
+========================================
+ARCHIVO: ./sendtrack_api/views/recurring_shipment_views.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sendtrack_recurring_shipment_list" model="ir.ui.view">
+        <field name="name">sendtrack.recurring.shipment.list</field>
+        <field name="model">sendtrack.recurring.shipment</field>
+        <field name="arch" type="xml">
+            <list string="Recurring Shipments">
+                <field name="name"/>
+                <field name="company_partner_id"/>
+                <field name="sender_id"/>
+                <field name="receiver_id"/>
+                <field name="recurrence_type"/>
+                <field name="time_slot"/>
+                <field name="next_run_date"/>
+                <field name="occurrences_created"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sendtrack_recurring_shipment_form" model="ir.ui.view">
+        <field name="name">sendtrack.recurring.shipment.form</field>
+        <field name="model">sendtrack.recurring.shipment</field>
+        <field name="arch" type="xml">
+            <form string="Recurring Shipment">
+                <header>
+                    <button name="action_trigger_now"
+                            string="Generar envío ahora"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state in ('pending_approval', 'rejected', 'cancelled', 'completed')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="active,paused,completed,cancelled"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Empresa y Partes">
+                            <field name="company_partner_id"/>
+                            <field name="partner_id"/>
+                            <field name="sender_id"/>
+                            <field name="receiver_id"/>
+                            <field name="delivery_address"/>
+                        </group>
+                        <group string="Programación">
+                            <field name="recurrence_type"/>
+                            <field name="interval_count" invisible="recurrence_type != 'interval'"/>
+                            <field name="interval_unit" invisible="recurrence_type != 'interval'"/>
+                            <field name="weekdays" invisible="recurrence_type != 'weekly_days'"/>
+                            <field name="time_slot"/>
+                            <field name="start_date"/>
+                            <field name="end_date"/>
+                            <field name="max_occurrences"/>
+                            <field name="next_run_date"/>
+                            <field name="last_run_date"/>
+                            <field name="occurrences_created"/>
+                        </group>
+                    </group>
+                    <group string="Servicio y Tarifa">
+                        <field name="product_id"/>
+                        <field name="quantity"/>
+                        <field name="price_unit"/>
+                        <field name="weight"/>
+                        <field name="confirm_sale"/>
+                    </group>
+                    <notebook>
+                        <page string="Envíos Generados">
+                            <field name="shipment_ids" readonly="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="tracking_code"/>
+                                    <field name="time_slot"/>
+                                    <field name="status"/>
+                                    <field name="create_date"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Notas">
+                            <field name="notes"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sendtrack_recurring_shipment" model="ir.actions.act_window">
+        <field name="name">Recurring Shipments</field>
+        <field name="res_model">sendtrack.recurring.shipment</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('state', 'not in', ('pending_approval', 'rejected'))]</field>
+    </record>
+</odoo>
+
+========================================
+ARCHIVO: ./sendtrack_api/views/shipment_views.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sendtrack_shipment_list" model="ir.ui.view">
+        <field name="name">sendtrack.shipment.list</field>
+        <field name="model">sendtrack.shipment</field>
+        <field name="arch" type="xml">
+            <list string="Shipments">
+                <field name="name"/>
+                <field name="tracking_code"/>
+                <field name="sender_id"/>
+                <field name="receiver_id"/>
+                <field name="weight"/>
+                <field name="status"/>
+                <field name="create_date"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sendtrack_shipment_form" model="ir.ui.view">
+        <field name="name">sendtrack.shipment.form</field>
+        <field name="model">sendtrack.shipment</field>
+        <field name="arch" type="xml">
+            <form string="Shipment">
+                <header>
+                    <field name="status" widget="statusbar" statusbar_visible="draft,in_transit,delivered,cancelled"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                        <h2>
+                            <field name="tracking_code" readonly="1"/>
+                        </h2>
+                    </div>
+                    <group>
+                        <group string="Parties">
+                            <field name="sender_id"/>
+                            <field name="receiver_id"/>
+                        </group>
+                        <group string="Details">
+                            <field name="weight"/>
+                            <field name="time_slot"/>
+                            <field name="delivery_address"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Notes">
+                            <field name="notes" placeholder="Additional shipment information..."/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sendtrack_shipment" model="ir.actions.act_window">
+        <field name="name">Shipments</field>
+        <field name="res_model">sendtrack.shipment</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create your first shipment!
+            </p>
+        </field>
+    </record>
+</odoo>
+
+
+========================================
+ARCHIVO: ./sendtrack_api/views/ticket_views.xml
+========================================
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sendtrack_ticket_list" model="ir.ui.view">
+        <field name="name">sendtrack.ticket.list</field>
+        <field name="model">sendtrack.ticket</field>
+        <field name="arch" type="xml">
+            <list string="Tickets">
+                <field name="name"/>
+                <field name="title"/>
+                <field name="partner_id"/>
+                <field name="shipment_id"/>
+                <field name="priority"/>
+                <field name="status"/>
+                <field name="create_date"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sendtrack_ticket_form" model="ir.ui.view">
+        <field name="name">sendtrack.ticket.form</field>
+        <field name="model">sendtrack.ticket</field>
+        <field name="arch" type="xml">
+            <form string="Ticket">
+                <header>
+                    <field name="status" widget="statusbar" statusbar_visible="open,in_progress,resolved,closed"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                        <h2>
+                            <field name="title" placeholder="Ticket Subject..."/>
+                        </h2>
+                    </div>
+                    <group>
+                        <group string="Customer Information">
+                            <field name="partner_id"/>
+                            <field name="shipment_id"/>
+                        </group>
+                        <group string="Ticket Properties">
+                            <field name="priority"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Description">
+                            <field name="description" placeholder="Issue details..."/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sendtrack_ticket" model="ir.actions.act_window">
+        <field name="name">Tickets</field>
+        <field name="res_model">sendtrack.ticket</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create your first support ticket!
+            </p>
+        </field>
+    </record>
+</odoo>
+
+

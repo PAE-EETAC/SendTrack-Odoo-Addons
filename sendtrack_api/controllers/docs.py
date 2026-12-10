@@ -10,8 +10,8 @@ class DocsApiController(http.Controller):
             "openapi": "3.0.0",
             "info": {
                 "title": "SendTrack Odoo REST API",
-                "version": "1.1.0",
-                "description": "API REST para gestion de autenticacion, contactos, envios, ventas, facturacion y tickets en Odoo"
+                "version": "1.2.0",
+                "description": "API REST para gestion de autenticacion, contactos, envios con QR identificativo, ventas, facturacion y tickets con respuesta de operario en Odoo"
             },
             "servers": [
                 {"url": "/", "description": "Server"}
@@ -19,11 +19,11 @@ class DocsApiController(http.Controller):
             "tags": [
                 {"name": "Autenticación", "description": "Registro, inicio de sesión y gestión de perfil de usuario"},
                 {"name": "Autenticación B2B", "description": "Registro, inicio de sesión y perfil de empresas y empleados vinculados"},
-                {"name": "Envíos", "description": "Gestión de paquetes, seguimiento y actualización de envíos"},
+                {"name": "Envíos", "description": "Gestión de paquetes, código QR identificativo, seguimiento y actualización de envíos"},
                 {"name": "Envíos recurrentes B2B", "description": "Creación, confirmación y gestión de planes de envíos recurrentes entre empresas"},
                 {"name": "Presupuestos y Ventas", "description": "Consulta y confirmación de presupuestos comerciales asociados a envíos"},
                 {"name": "Facturas", "description": "Generación, validación y consulta de facturas de clientes"},
-                {"name": "Tickets de Soporte", "description": "Gestión de incidencias y soporte técnico"}
+                {"name": "Tickets de Soporte", "description": "Gestión de incidencias, soporte técnico y respuestas de operarios"}
             ],
             "paths": {
                 "/api/auth/business/register": {
@@ -245,7 +245,7 @@ class DocsApiController(http.Controller):
                             }
                         },
                         "responses": {
-                            "201": {"description": "Envio creado exitosamente"},
+                            "201": {"description": "Envio creado exitosamente con su codigo QR identificativo (qr_code en PNG Base64)"},
                             "400": {"description": "Datos obligatorios faltantes"}
                         }
                     }
@@ -293,7 +293,7 @@ class DocsApiController(http.Controller):
                         "summary": "Listar mis envios (usuario autenticado)",
                         "security": [{"BearerAuth": []}],
                         "responses": {
-                            "200": {"description": "Listado de envios del usuario"}
+                            "200": {"description": "Listado de envios del usuario incluyendo qr_code (PNG Base64) en cada envio"}
                         }
                     }
                 },
@@ -321,7 +321,7 @@ class DocsApiController(http.Controller):
                             }
                         ],
                         "responses": {
-                            "200": {"description": "Listado de envios"},
+                            "200": {"description": "Listado de envios incluyendo qr_code (PNG Base64)"},
                             "404": {"description": "Contacto no encontrado"}
                         }
                     }
@@ -340,7 +340,7 @@ class DocsApiController(http.Controller):
                             }
                         ],
                         "responses": {
-                            "200": {"description": "Detalles del envio"},
+                            "200": {"description": "Detalles del envio incluyendo qr_code (PNG Base64)"},
                             "404": {"description": "Envio no encontrado"}
                         }
                     }
@@ -552,6 +552,7 @@ class DocsApiController(http.Controller):
                                             "title": {"type": "string", "example": "Paquete retrasado"},
                                             "description": {"type": "string", "example": "No ha llegado en la fecha prevista"},
                                             "partner_id": {"type": "integer", "example": 3},
+                                            "shipment_id": {"type": "integer", "example": 12},
                                             "tracking_code": {"type": "string", "example": "8A7B6C5D4E3F"},
                                             "priority": {
                                                 "type": "string",
@@ -569,10 +570,23 @@ class DocsApiController(http.Controller):
                         }
                     }
                 },
+                "/api/tickets/me": {
+                    "get": {
+                        "tags": ["Tickets de Soporte"],
+                        "summary": "Listar mis tickets de soporte (usuario o empresa autenticada)",
+                        "description": "Devuelve los tickets creados por el usuario autenticado (o por toda su empresa en cuentas B2B), incluyendo la respuesta del operario (response, responded_at, responded_by).",
+                        "security": [{"BearerAuth": []}],
+                        "responses": {
+                            "200": {"description": "Listado de tickets con respuesta del operario"},
+                            "401": {"description": "Token ausente o inválido"},
+                            "404": {"description": "Contacto no encontrado"}
+                        }
+                    }
+                },
                 "/api/tickets/{ticket_id}": {
                     "put": {
                         "tags": ["Tickets de Soporte"],
-                        "summary": "Actualizar ticket de soporte",
+                        "summary": "Actualizar ticket de soporte o registrar respuesta",
                         "security": [{"BearerAuth": []}],
                         "parameters": [
                             {
@@ -591,6 +605,7 @@ class DocsApiController(http.Controller):
                                         "properties": {
                                             "title": {"type": "string", "example": "Paquete danado - reclamacion"},
                                             "description": {"type": "string", "example": "Se adjunta fotografia de la rotura"},
+                                            "response": {"type": "string", "example": "Hemos gestionado la incidencia y reprogramado la entrega para mañana."},
                                             "priority": {
                                                 "type": "string",
                                                 "enum": ["low", "medium", "high"]
@@ -605,7 +620,7 @@ class DocsApiController(http.Controller):
                             }
                         },
                         "responses": {
-                            "200": {"description": "Ticket actualizado exitosamente"},
+                            "200": {"description": "Ticket actualizado exitosamente (si se incluye response, guarda responded_at/responded_by y pasa de open a in_progress)"},
                             "400": {"description": "Datos o estado invalidos"},
                             "403": {"description": "No autorizado"},
                             "404": {"description": "Ticket no encontrado"}
@@ -615,7 +630,7 @@ class DocsApiController(http.Controller):
                 "/api/tickets/person/{partner_id}": {
                     "get": {
                         "tags": ["Tickets de Soporte"],
-                        "summary": "Listar tickets de una persona",
+                        "summary": "Listar tickets de una persona o empresa",
                         "security": [{"BearerAuth": []}],
                         "parameters": [
                             {
@@ -626,7 +641,7 @@ class DocsApiController(http.Controller):
                             }
                         ],
                         "responses": {
-                            "200": {"description": "Listado de tickets"},
+                            "200": {"description": "Listado de tickets con respuesta del operario (response, responded_at, responded_by)"},
                             "404": {"description": "Contacto no encontrado"}
                         }
                     }
@@ -788,7 +803,7 @@ class DocsApiController(http.Controller):
                         "security": [{"BearerAuth": []}],
                         "parameters": [{"name": "recurring_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                         "responses": {
-                            "201": {"description": "Envío generado manualmente"},
+                            "201": {"description": "Envío individual generado manualmente con su propio código QR identificativo (qr_code en PNG Base64)"},
                             "400": {"description": "El plan está pendiente de confirmación, rechazado, cancelado o completado"},
                             "401": {"description": "Token ausente o inválido"},
                             "403": {"description": "El plan no pertenece a la empresa del usuario"},
@@ -803,6 +818,48 @@ class DocsApiController(http.Controller):
                         "type": "http",
                         "scheme": "bearer",
                         "bearerFormat": "JWT"
+                    }
+                },
+                "schemas": {
+                    "Shipment": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "integer", "example": 15},
+                            "name": {"type": "string", "example": "SHP-A1B2C3D4"},
+                            "tracking_code": {"type": "string", "example": "8A7B6C5D4E3F"},
+                            "qr_code": {"type": "string", "description": "Imagen PNG del código QR identificativo codificada en Base64"},
+                            "sender_id": {"type": "integer", "example": 68},
+                            "sender_name": {"type": "string", "example": "Empresa Demo S.L."},
+                            "receiver_id": {"type": "integer", "example": 72},
+                            "receiver_name": {"type": "string", "example": "Carlos Gomez"},
+                            "delivery_address": {"type": "string", "example": "Avenida Diagonal 200, Barcelona"},
+                            "weight": {"type": "number", "example": 2.5},
+                            "time_slot": {"type": "string", "example": "morning"},
+                            "status": {"type": "string", "enum": ["draft", "in_transit", "delivered", "cancelled"]},
+                            "notes": {"type": "string"},
+                            "sale_order_id": {"type": "integer", "nullable": True},
+                            "recurring_id": {"type": "integer", "nullable": True},
+                            "created_at": {"type": "string", "example": "2026-12-10 09:00:00"}
+                        }
+                    },
+                    "Ticket": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "integer", "example": 4},
+                            "name": {"type": "string", "example": "TCK-9F8E7D6C"},
+                            "title": {"type": "string", "example": "Paquete retrasado"},
+                            "description": {"type": "string", "example": "No ha llegado en la fecha prevista"},
+                            "partner_id": {"type": "integer", "example": 68},
+                            "partner_name": {"type": "string", "example": "Empresa Demo S.L."},
+                            "shipment_id": {"type": "integer", "nullable": True, "example": 15},
+                            "shipment_tracking_code": {"type": "string", "example": "8A7B6C5D4E3F"},
+                            "priority": {"type": "string", "enum": ["low", "medium", "high"]},
+                            "status": {"type": "string", "enum": ["open", "in_progress", "resolved", "closed"]},
+                            "response": {"type": "string", "description": "Respuesta redactada por el operario en Odoo"},
+                            "responded_at": {"type": "string", "example": "2026-12-10 09:10:00"},
+                            "responded_by": {"type": "string", "example": "Administrator"},
+                            "created_at": {"type": "string", "example": "2026-12-10 08:45:00"}
+                        }
                     }
                 }
             }

@@ -3,7 +3,16 @@ from odoo import http
 from odoo.http import request
 from .jwt_auth import jwt_required, validate_token
 
+
 class TicketApiController(http.Controller):
+
+    def _get_company_partner_ids(self, partner):
+        commercial = partner.commercial_partner_id or partner
+        if commercial.is_company:
+            return request.env['res.partner'].sudo().search([
+                '|', ('id', '=', commercial.id), ('parent_id', '=', commercial.id)
+            ]).ids
+        return [partner.id]
 
     @http.route('/api/tickets', type='http', auth='public', methods=['POST'], csrf=False)
     @jwt_required
@@ -50,6 +59,27 @@ class TicketApiController(http.Controller):
         except Exception as e:
             return request.make_json_response({'error': str(e)}, status=500)
 
+    @http.route('/api/tickets/me', type='http', auth='public', methods=['GET'], csrf=False)
+    @jwt_required
+    def get_my_tickets(self, **kwargs):
+        token = request.httprequest.headers.get('Authorization').split(' ', 1)[1]
+        token_data = validate_token(token)
+        partner_id = int(token_data.get('partner_id'))
+
+        partner = request.env['res.partner'].sudo().browse(partner_id)
+        if not partner.exists():
+            return request.make_json_response({'error': 'Partner not found'}, status=404)
+
+        try:
+            partner_ids = self._get_company_partner_ids(partner)
+            tickets = request.env['sendtrack.ticket'].sudo().search(
+                [('partner_id', 'in', partner_ids)],
+                order='create_date desc'
+            )
+            return request.make_json_response([t.to_dict() for t in tickets], status=200)
+        except Exception as e:
+            return request.make_json_response({'error': str(e)}, status=500)
+
     @http.route('/api/tickets/person/<int:partner_id>', type='http', auth='public', methods=['GET'], csrf=False)
     @jwt_required
     def get_tickets_by_person(self, partner_id, **kwargs):
@@ -58,7 +88,11 @@ class TicketApiController(http.Controller):
             return request.make_json_response({'error': 'Partner not found'}, status=404)
 
         try:
-            tickets = request.env['sendtrack.ticket'].sudo().search([('partner_id', '=', int(partner_id))])
+            partner_ids = self._get_company_partner_ids(partner)
+            tickets = request.env['sendtrack.ticket'].sudo().search(
+                [('partner_id', 'in', partner_ids)],
+                order='create_date desc'
+            )
             result = [t.to_dict() for t in tickets]
             return request.make_json_response(result, status=200)
         except Exception as e:
@@ -82,9 +116,11 @@ class TicketApiController(http.Controller):
             return request.make_json_response({'error': 'Ticket not found'}, status=404)
 
         user = request.env['res.users'].sudo().browse(user_id)
+        partner = request.env['res.partner'].sudo().browse(user_partner_id)
+        allowed_ids = self._get_company_partner_ids(partner)
         is_admin = user.has_group('base.group_system')
 
-        if not is_admin and ticket.partner_id.id != user_partner_id:
+        if not is_admin and ticket.partner_id.id not in allowed_ids:
             return request.make_json_response({'error': 'Forbidden: You are not authorized to update this ticket'}, status=403)
 
         vals = {}
@@ -92,6 +128,8 @@ class TicketApiController(http.Controller):
             vals['title'] = payload['title']
         if 'description' in payload and payload['description']:
             vals['description'] = payload['description']
+        if 'response' in payload:
+            vals['response'] = payload['response'] or ''
         if 'priority' in payload:
             if payload['priority'] in ['low', 'medium', 'high']:
                 vals['priority'] = payload['priority']
