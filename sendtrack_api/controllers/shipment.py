@@ -3,6 +3,7 @@ import base64
 from odoo import http
 from odoo.http import request
 from .jwt_auth import jwt_required, validate_token
+from .shipping_product import get_shipping_product
 
 class ShipmentApiController(http.Controller):
 
@@ -22,8 +23,8 @@ class ShipmentApiController(http.Controller):
         price_unit = payload.get('price_unit')
         quantity = payload.get('quantity', 1)
 
-        if not product_id or price_unit is None:
-            return request.make_json_response({'error': 'Fields product_id and price_unit are required'}, status=400)
+        if price_unit is None:
+            return request.make_json_response({'error': 'Field price_unit is required'}, status=400)
 
         try:
             quantity = float(quantity)
@@ -55,9 +56,7 @@ class ShipmentApiController(http.Controller):
             if not delivery_address:
                 return request.make_json_response({'error': 'Field delivery_address is required or must be set in your user profile'}, status=400)
 
-        product = request.env['product.product'].sudo().browse(int(product_id))
-        if not product.exists():
-            return request.make_json_response({'error': 'Product not found'}, status=404)
+        product = get_shipping_product(product_id=product_id, price_unit=price_unit)
 
         # Soporte B2B: si se envía receiver_name o receiver_id, la empresa es remitente
         receiver_name = (payload.get('receiver_name') or '').strip()

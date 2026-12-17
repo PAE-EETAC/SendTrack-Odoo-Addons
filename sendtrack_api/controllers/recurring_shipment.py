@@ -3,6 +3,7 @@ from datetime import datetime
 from odoo import http, fields
 from odoo.http import request
 from .jwt_auth import jwt_required, validate_token
+from .shipping_product import get_shipping_product
 from ..models.recurring_shipment import WEEKDAY_MAP
 
 
@@ -101,8 +102,8 @@ class RecurringShipmentApiController(http.Controller):
         end_date_str = payload.get('end_date')
         max_occurrences = int(payload.get('max_occurrences', 0) or 0)
 
-        if not product_id or price_unit is None:
-            return request.make_json_response({'error': 'Fields product_id and price_unit are required'}, status=400)
+        if price_unit is None:
+            return request.make_json_response({'error': 'Field price_unit is required'}, status=400)
 
         if time_slot not in ('morning', 'afternoon'):
             return request.make_json_response({'error': 'time_slot must be morning or afternoon'}, status=400)
@@ -148,9 +149,7 @@ class RecurringShipmentApiController(http.Controller):
             if not delivery_address:
                 return request.make_json_response({'error': 'delivery_address is required'}, status=400)
 
-        product = request.env['product.product'].sudo().browse(int(product_id))
-        if not product.exists():
-            return request.make_json_response({'error': 'Product not found'}, status=404)
+        product = get_shipping_product(product_id=product_id, price_unit=price_unit)
 
         has_external_receiver = bool(
             (payload.get('receiver_name') or '').strip()
